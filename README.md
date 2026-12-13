@@ -30,7 +30,7 @@
    - Domain：`<專案名>.pages.dev` 與 `*.<專案名>.pages.dev`（預覽網址）
    - Policy：Allow，Include → Emails → 你的 email
    - 建好後複製 Application Audience (AUD) Tag；團隊網域（xxx.cloudflareaccess.com）在 Zero Trust → Settings 頁面
-6. **填入 Access 參數**：`wrangler.toml` 的 `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`、`ALLOWED_EMAIL`，推送後自動重新部署。未填時網站一律回 503（拒絕存取）。
+6. **填入 Access 參數**：`wrangler.toml` 的 `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`；`ALLOWED_EMAIL` 在 Pages 專案 Settings → Variables and Secrets 新增為 Secret（不寫進公開倉庫）。三者缺一時網站一律回 503（拒絕存取）。
 7. **報價 Worker**：Workers & Pages → Create → Worker → Import a repository → 同一倉庫，Root directory 設 `quote-worker`。
    部署後到該 Worker 的 Settings → Variables and Secrets → 新增 Secret `FINNHUB_KEY`（Finnhub 免費金鑰）。
 8. **驗證**：用無痕視窗開正式網址與一個預覽網址，都應停在 Access 登入頁。

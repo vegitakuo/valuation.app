@@ -1,0 +1,13 @@
+# 報價排程 Worker：每分鐘從 Finnhub 抓一批報價寫入 KV（與 Pages 共用同一個 KV）
+# Finnhub 金鑰用 secret 設定：在 Worker 的 Settings → Variables and Secrets 新增 FINNHUB_KEY（類型 Secret）
+name = "valuation-quotes"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = false   # 不開放任何 HTTP 入口，只跑排程
+
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "KV"
+id = "0e61b3b847b748ed9ec0300528efda00"

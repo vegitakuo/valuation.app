@@ -1,13 +1,22 @@
-# 報價排程 Worker：每分鐘從 Finnhub 抓一批報價寫入 KV（與 Pages 共用同一個 KV）
-# Finnhub 金鑰用 secret 設定：在 Worker 的 Settings → Variables and Secrets 新增 FINNHUB_KEY（類型 Secret）
-name = "valuation-quotes"
-main = "src/index.js"
+# Cloudflare Pages 專案設定（前端 + API）
+# 部署前把 REPLACE_ 開頭的值換成你在 Cloudflare 後台建立的資源 ID。
+name = "valuation-app"
+pages_build_output_dir = "public"
 compatibility_date = "2025-09-01"
-workers_dev = false   # 不開放任何 HTTP 入口，只跑排程
 
-[triggers]
-crons = ["* * * * *"]
+[[d1_databases]]
+binding = "DB"
+database_name = "valuation"
+database_id = "d1b737d0-3a9d-4b9b-b9a5-6924eae615c3"
 
 [[kv_namespaces]]
 binding = "KV"
 id = "0e61b3b847b748ed9ec0300528efda00"
+
+[vars]
+# Cloudflare Access 的團隊網域，例如 myteam.cloudflareaccess.com
+ACCESS_TEAM_DOMAIN = "REPLACE.cloudflareaccess.com"
+# Access 應用程式的 Application Audience (AUD) Tag
+ACCESS_AUD = "REPLACE_WITH_ACCESS_AUD"
+# ALLOWED_EMAIL（唯一允許的登入 email）不寫在這裡，倉庫是公開的。
+# 請在 Cloudflare 後台 Pages 專案 → Settings → Variables and Secrets 新增 Secret：ALLOWED_EMAIL

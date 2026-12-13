@@ -46,10 +46,8 @@ async function verifyAccessJwt(token, env) {
   const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
   if (!aud.includes(env.ACCESS_AUD)) throw new Error('bad aud');
   if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) throw new Error('bad iss');
-  if (env.ALLOWED_EMAIL) {
-    const email = String(payload.email || '').toLowerCase();
-    if (email !== env.ALLOWED_EMAIL.toLowerCase()) throw new Error('email not allowed');
-  }
+  const email = String(payload.email || '').toLowerCase();
+  if (email !== env.ALLOWED_EMAIL.toLowerCase()) throw new Error('email not allowed');
   return payload;
 }
 
@@ -77,7 +75,7 @@ export async function onRequest(context) {
   const isLocalDev = env.LOCAL_DEV === '1' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
 
   if (!isLocalDev) {
-    if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || env.ACCESS_AUD.startsWith('REPLACE')) {
+    if (!env.ACCESS_TEAM_DOMAIN || !env.ACCESS_AUD || env.ACCESS_AUD.startsWith('REPLACE') || !env.ALLOWED_EMAIL) {
       return new Response('Access 尚未設定，拒絕存取。', { status: 503 });
     }
     const token = getToken(request);
