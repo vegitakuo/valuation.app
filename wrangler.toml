@@ -15,8 +15,8 @@ id = "0e61b3b847b748ed9ec0300528efda00"
 
 [vars]
 # Cloudflare Access 的團隊網域，例如 myteam.cloudflareaccess.com
-ACCESS_TEAM_DOMAIN = "REPLACE.cloudflareaccess.com"
+ACCESS_TEAM_DOMAIN = "hidden-waterfall-06cc.cloudflareaccess.com"
 # Access 應用程式的 Application Audience (AUD) Tag
-ACCESS_AUD = "REPLACE_WITH_ACCESS_AUD"
+ACCESS_AUD = "1b466484cb8c91d485e663d413b62d917ecb12274b78a1c16cb95691e6d62987"
 # ALLOWED_EMAIL（唯一允許的登入 email）不寫在這裡，倉庫是公開的。
 # 請在 Cloudflare 後台 Pages 專案 → Settings → Variables and Secrets 新增 Secret：ALLOWED_EMAIL
