@@ -390,7 +390,8 @@ async function renderSettings() {
       ${unmapped.length ? `<p class="hint">未分類 ${unmapped.length} 支：${esc(unmapped.join('、'))}</p>` : ''}</section>
     <section class="panel"><h3>即時報價</h3>
       <p>來源：${esc(S.quotes.source || '—')}；最近更新：${S.quotes.updated ? esc(new Date(S.quotes.updated).toLocaleString('zh-TW')) : '尚無'}；已取得 ${Object.keys(S.quotes.quotes || {}).length} / ${S.quotes.total ?? '—'} 支</p>
-      ${missing.length ? `<p class="hint">無報價：${esc(missing.join('、'))}</p>` : ''}
+      <p class="hint">排程最近執行：${S.quotes.lastRun ? esc(new Date(S.quotes.lastRun).toLocaleString('zh-TW')) : '尚未執行'}${S.quotes.lastRun ? `；失敗請求 ${S.quotes.lastErrors ?? 0} 次` : ''}</p>
+      ${missing.length ? `<p class="hint">無報價 ${missing.length} 支：${esc(missing.slice(0, 30).map((k) => `${k}(${S.quotes.missing[k]})`).join('、'))}</p>` : ''}
       ${ownerOnly('<button class="btn" data-act="synctickers">重新同步代碼清單</button>')}
       <p class="hint">代碼清單以明文存放，報價排程需要讀取；估值數字全部加密。</p></section>
     <section class="panel"><h3>安全</h3>

@@ -10,3 +10,7 @@ crons = ["* * * * *"]
 [[kv_namespaces]]
 binding = "KV"
 id = "0e61b3b847b748ed9ec0300528efda00"
+
+# 保留執行紀錄，可在 Worker → Observability 查看每次排程結果
+[observability]
+enabled = true

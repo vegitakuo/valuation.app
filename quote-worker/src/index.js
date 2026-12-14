@@ -100,6 +100,6 @@ export async function run(env, now = new Date()) {
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(run(env, new Date(event.scheduledTime)));
+    ctx.waitUntil(run(env, new Date(event.scheduledTime)).then((r) => console.log(JSON.stringify(r))));
   },
 };
