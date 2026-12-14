@@ -56,10 +56,12 @@ async function fetchBatch(symbols) {
 }
 
 export async function run(env, now = new Date()) {
-  if (!shouldRun(now)) return { skipped: 'off hours' };
+  const state = (await env.KV.get('quotes', 'json')) || { quotes: {}, missing: {} };
+  // 盤外時段每 30 分鐘一次；但從未執行過或超過 30 分鐘沒執行（例如剛部署、排程漏跑）時立即執行
+  const stale = !state.lastRun || now.getTime() - state.lastRun > 30 * 60_000;
+  if (!shouldRun(now) && !stale) return { skipped: 'off hours' };
   const tickers = (await env.KV.get('tickers', 'json')) || [];
   const all = [...new Set([...EXTRA, ...tickers])];
-  const state = (await env.KV.get('quotes', 'json')) || { quotes: {}, missing: {} };
   state.quotes ||= {};
   const missing = {};
 
@@ -92,7 +94,7 @@ export async function run(env, now = new Date()) {
   state.source = 'Yahoo Finance';
   state.total = all.length;
   if (ok) state.updated = Date.now();
-  state.lastRun = Date.now();
+  state.lastRun = now.getTime();
   state.lastErrors = errors;
   await env.KV.put('quotes', JSON.stringify(state));
   return { ok, errors, requests: batches.length };
