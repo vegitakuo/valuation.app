@@ -340,7 +340,7 @@ function renderMarket() {
   const qSpy = S.quotes.quotes?.SPY;
   let live = '';
   if (qIdx?.c) live = `<div class="d-price"><span class="big">${esc(fmt(qIdx.c))}</span><span class="chg ${qIdx.dp >= 0 ? 'up' : 'down'}">${qIdx.dp >= 0 ? '▲' : '▼'} ${Math.abs(qIdx.dp).toFixed(2)}%</span><div class="hint">SPX 即時</div></div>`;
-  else if (qSpy?.c) live = `<div class="d-price"><span class="big">${esc(fmt(qSpy.c))}</span><span class="chg ${qSpy.dp >= 0 ? 'up' : 'down'}">${qSpy.dp >= 0 ? '▲' : '▼'} ${Math.abs(qSpy.dp).toFixed(2)}%</span><div class="hint">SPY（ETF）即時；報價來源未提供 SPX 指數，SPY 不等於 SPX 點位</div></div>`;
+  else if (qSpy?.c) live = `<div class="d-price"><span class="big">${esc(fmt(qSpy.c))}</span><span class="chg ${qSpy.dp >= 0 ? 'up' : 'down'}">${qSpy.dp >= 0 ? '▲' : '▼'} ${Math.abs(qSpy.dp).toFixed(2)}%</span><div class="hint">SPY（ETF）即時；尚未取得 SPX 指數報價，SPY 不等於 SPX 點位</div></div>`;
   const spxPrice = qIdx?.c || spx[0]?.market || null;
   const rows = spx
     .map((y) => `<tr><td>${y.year}</td><td>${y.pe_range?.join('–')} / ${y.pe_median}</td><td>${esc(fmt(y.eps))}</td><td>${esc(fmt(y.value_range?.[0], 0))}–${esc(fmt(y.value_range?.[1], 0))}</td><td>${esc(fmt(y.median_level, 0))}</td><td>${spxPrice ? esc(pct(y.median_level / spxPrice - 1)) : '—'}</td></tr>`)
@@ -389,7 +389,7 @@ async function renderSettings() {
     <section class="panel"><h3>板塊對照</h3><ul class="blobs">${secs.slice(0, 1).map(item).join('') || '<li class="hint">未上傳，全部歸「未分類」</li>'}</ul>
       ${unmapped.length ? `<p class="hint">未分類 ${unmapped.length} 支：${esc(unmapped.join('、'))}</p>` : ''}</section>
     <section class="panel"><h3>即時報價</h3>
-      <p>最近更新：${S.quotes.updated ? esc(new Date(S.quotes.updated).toLocaleString('zh-TW')) : '尚無'}；已取得 ${Object.keys(S.quotes.quotes || {}).length} / ${S.quotes.total ?? '—'} 支</p>
+      <p>來源：${esc(S.quotes.source || '—')}；最近更新：${S.quotes.updated ? esc(new Date(S.quotes.updated).toLocaleString('zh-TW')) : '尚無'}；已取得 ${Object.keys(S.quotes.quotes || {}).length} / ${S.quotes.total ?? '—'} 支</p>
       ${missing.length ? `<p class="hint">無報價：${esc(missing.join('、'))}</p>` : ''}
       ${ownerOnly('<button class="btn" data-act="synctickers">重新同步代碼清單</button>')}
       <p class="hint">代碼清單以明文存放，報價排程需要讀取；估值數字全部加密。</p></section>

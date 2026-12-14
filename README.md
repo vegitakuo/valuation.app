@@ -1,6 +1,6 @@
 # 估值追蹤 App（Cloudflare Pages + D1 + KV + Access）
 
-手機 PWA。估值資料在手機端加密後才上傳，伺服器只存密文；即時報價由排程 Worker 從 Finnhub 取得。
+手機 PWA。估值資料在手機端加密後才上傳，伺服器只存密文；即時報價由排程 Worker 從 Yahoo Finance（非官方 spark 介面，免金鑰）取得。
 
 ## 架構
 
@@ -8,7 +8,7 @@
 |---|---|---|
 | 前端 PWA | `public/` | 解鎖、解密、計算、畫面（全部在手機上執行） |
 | API | `functions/` | 存取密文（D1）、代碼清單與報價（KV）；每個請求驗證 Access JWT |
-| 報價排程 | `quote-worker/` | 每分鐘抓 45 支，約 4 分鐘輪完全部代碼 |
+| 報價排程 | `quote-worker/` | 每分鐘一輪，每次請求 20 支，171 支共 9 次請求 |
 
 存放內容：
 
@@ -32,7 +32,6 @@
    - 建好後複製 Application Audience (AUD) Tag；團隊網域（xxx.cloudflareaccess.com）在 Zero Trust → Settings 頁面
 6. **填入 Access 參數**：`wrangler.toml` 的 `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD`；`ALLOWED_EMAIL` 在 Pages 專案 Settings → Variables and Secrets 新增為 Secret（不寫進公開倉庫），多人用逗號分隔，第一個為擁有者（可上傳、刪除），其餘唯讀。三者缺一時網站一律回 503（拒絕存取）。
 7. **報價 Worker**：Workers & Pages → Create → Worker → Import a repository → 同一倉庫，Root directory 設 `quote-worker`。
-   部署後到該 Worker 的 Settings → Variables and Secrets → 新增 Secret `FINNHUB_KEY`（Finnhub 免費金鑰）。
 8. **驗證**：用無痕視窗開正式網址與一個預覽網址，都應停在 Access 登入頁。
 
 ## 手機使用

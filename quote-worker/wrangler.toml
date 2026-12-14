@@ -1,5 +1,4 @@
-# 報價排程 Worker：每分鐘從 Finnhub 抓一批報價寫入 KV（與 Pages 共用同一個 KV）
-# Finnhub 金鑰用 secret 設定：在 Worker 的 Settings → Variables and Secrets 新增 FINNHUB_KEY（類型 Secret）
+# 報價排程 Worker：每分鐘從 Yahoo Finance 抓報價寫入 KV（與 Pages 共用同一個 KV），不需要金鑰
 name = "valuation-quotes"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
