@@ -47,8 +47,16 @@ async function verifyAccessJwt(token, env) {
   if (!aud.includes(env.ACCESS_AUD)) throw new Error('bad aud');
   if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) throw new Error('bad iss');
   const email = String(payload.email || '').toLowerCase();
-  if (email !== env.ALLOWED_EMAIL.toLowerCase()) throw new Error('email not allowed');
-  return payload;
+  if (!allowedEmails(env).includes(email)) throw new Error('email not allowed');
+  return email;
+}
+
+// ALLOWED_EMAIL：逗號分隔，第一個是擁有者（可上傳、刪除），其餘為唯讀
+function allowedEmails(env) {
+  return String(env.ALLOWED_EMAIL || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 function getToken(request) {
@@ -80,11 +88,25 @@ export async function onRequest(context) {
     }
     const token = getToken(request);
     if (!token) return new Response('未登入', { status: 401 });
+    let email;
     try {
-      await verifyAccessJwt(token, env);
+      email = await verifyAccessJwt(token, env);
     } catch (e) {
       return new Response('驗證失敗', { status: 403 });
     }
+    context.data.email = email;
+    context.data.isOwner = email === allowedEmails(env)[0];
+  } else {
+    context.data.email = 'local-dev';
+    context.data.isOwner = true;
+  }
+
+  // 寫入（上傳、刪除、設定密語、同步代碼）只限擁有者
+  if (url.pathname.startsWith('/api/') && request.method !== 'GET' && !context.data.isOwner) {
+    return new Response(JSON.stringify({ error: '唯讀帳號，無法修改資料' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
   }
 
   const res = await next();

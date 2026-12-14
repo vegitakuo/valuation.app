@@ -1,5 +1,5 @@
 // App 外殼快取（離線可開）；/api 一律走網路，不快取
-const CACHE = 'valuation-shell-v3';
+const CACHE = 'valuation-shell-v4';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png',
   '/js/app.js', '/js/api.js', '/js/calc.js', '/js/charts.js', '/js/crypto.js', '/js/idb.js'];
 

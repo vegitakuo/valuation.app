@@ -15,8 +15,8 @@ async function call(method, path, body) {
     throw new OfflineError('連線失敗');
   }
   // Access 登入過期時會導向登入頁
-  if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) throw new AuthError('登入已過期');
   const ct = r.headers.get('content-type') || '';
+  if (r.type === 'opaqueredirect' || r.status === 401 || (r.status === 403 && !ct.includes('application/json'))) throw new AuthError('登入已過期');
   if (!ct.includes('application/json')) {
     if (r.status === 503) throw new Error(await r.text());
     throw new AuthError('登入已過期');
@@ -27,6 +27,7 @@ async function call(method, path, body) {
 }
 
 export const api = {
+  whoami: () => call('GET', '/api/whoami'),
   getMeta: () => call('GET', '/api/meta'),
   setMeta: (m) => call('POST', '/api/meta', m),
   resetAll: () => call('DELETE', '/api/meta', { confirm: 'DELETE ALL' }),

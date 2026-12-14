@@ -17,20 +17,29 @@ const S = {
   filters: new Set(),
   sort: 'up26',
   timer: null,
+  isOwner: false,
+  email: '',
 };
 
 // ---------- 啟動 ----------
 async function init() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try {
+    const me = await api.whoami();
+    S.isOwner = me.isOwner;
+    S.email = me.email;
+    await idbSet('me', me);
     S.meta = await api.getMeta();
     await idbSet('meta', S.meta);
   } catch (e) {
     if (e instanceof AuthError) return showLoginExpired();
     S.meta = await idbGet('meta');
+    const me = await idbGet('me');
+    S.isOwner = !!me?.isOwner;
+    S.email = me?.email || '';
     if (!S.meta) return showMessage('無法連線', '第一次使用需要網路連線。');
   }
-  if (!S.meta?.salt) return showSetup();
+  if (!S.meta?.salt) return S.isOwner ? showSetup() : showMessage('尚未啟用', '擁有者尚未設定密語與上傳資料。');
   const key = await idbGet('key');
   if (key && (await checkVerifier(key, S.meta.verifier))) {
     S.key = key;
@@ -70,7 +79,7 @@ function showUnlock() {
   setChrome(false);
   view.innerHTML = `<section class="center">
     <h1>解鎖</h1>
-    <p>輸入密語。這台裝置會記住金鑰（不可匯出），之後不用再輸入。</p>
+    <p>輸入密語。這台裝置會記住金鑰（不可匯出），之後不用再輸入。</p>${S.isOwner ? '' : '<p class="hint">密語請向 App 擁有者索取。</p>'}
     <form id="unlockForm" class="stack">
       <input type="password" name="p" autocomplete="current-password" placeholder="密語" required>
       <button class="btn primary" type="submit">解鎖</button>
@@ -183,7 +192,7 @@ function render() {
   document.querySelectorAll('#tabbar a').forEach((a) => a.classList.toggle('on', h === a.getAttribute('href') || (h === '' && a.getAttribute('href') === '#/') || !!(a.dataset.prefix && h.startsWith(a.dataset.prefix))));
   renderTopbar();
   if (!S.current && !h.startsWith('#/settings')) {
-    view.innerHTML = `<section class="center"><h1>尚無資料</h1><p>到「設定」上傳估值 JSON 檔。</p><a class="btn primary" href="#/settings">前往設定</a></section>`;
+    view.innerHTML = `<section class="center"><h1>尚無資料</h1><p>${S.isOwner ? '到「設定」上傳估值 JSON 檔。' : '擁有者尚未上傳資料。'}</p>${S.isOwner ? '<a class="btn primary" href="#/settings">前往設定</a>' : ''}</section>`;
     return;
   }
   if (h.startsWith('#/s/')) return renderSector(decodeURIComponent(h.slice(4)));
@@ -364,27 +373,29 @@ async function renderSettings() {
   const unmapped = models().filter((m) => m.sector === UNCLASSIFIED).map((m) => m.ticker);
   const item = (b) => `<li><span>${esc(b.label)}<small>${new Date(b.created_at).toLocaleDateString('zh-TW')} · ${(b.size / 1024).toFixed(0)}KB</small></span>
     ${b.kind === 'episode' ? `<button class="btn sm ${S.current?.id === b.id ? 'on' : ''}" data-use="${b.id}">${S.current?.id === b.id ? '使用中' : '使用'}</button>` : ''}
-    <button class="btn sm danger" data-del="${b.id}">刪除</button></li>`;
+    ${S.isOwner ? `<button class="btn sm danger" data-del="${b.id}">刪除</button>` : ''}</li>`;
+  const ownerOnly = (html) => (S.isOwner ? html : '');
   view.innerHTML = `<h2 class="sec-title">設定</h2>
-    <section class="panel"><h3>上傳資料（手機端加密後上傳）</h3>
+    <p class="hint">登入帳號：${esc(S.email)}（${S.isOwner ? '擁有者' : '唯讀'}）</p>
+    ${ownerOnly(`<section class="panel"><h3>上傳資料（手機端加密後上傳）</h3>
       <form id="uploadForm" class="stack">
         <input type="file" name="file" accept=".json,application/json" required>
         <input type="text" name="label" maxlength="60" placeholder="標籤，例如 2026Q3 307-312期">
         <button class="btn primary" type="submit">加密並上傳</button>
         <p class="hint" id="upMsg" role="status"></p>
       </form>
-      <p class="hint">估值檔：含 stocks 陣列的 JSON。板塊對照檔：{"sectors": {"RTX": "工業", …}}。</p></section>
+      <p class="hint">估值檔：含 stocks 陣列的 JSON。板塊對照檔：{"sectors": {"RTX": "工業", …}}。</p></section>`)}
     <section class="panel"><h3>估值快照</h3><ul class="blobs">${eps.map(item).join('') || '<li class="hint">無</li>'}</ul></section>
     <section class="panel"><h3>板塊對照</h3><ul class="blobs">${secs.slice(0, 1).map(item).join('') || '<li class="hint">未上傳，全部歸「未分類」</li>'}</ul>
       ${unmapped.length ? `<p class="hint">未分類 ${unmapped.length} 支：${esc(unmapped.join('、'))}</p>` : ''}</section>
     <section class="panel"><h3>即時報價</h3>
       <p>最近更新：${S.quotes.updated ? esc(new Date(S.quotes.updated).toLocaleString('zh-TW')) : '尚無'}；已取得 ${Object.keys(S.quotes.quotes || {}).length} / ${S.quotes.total ?? '—'} 支</p>
       ${missing.length ? `<p class="hint">無報價：${esc(missing.join('、'))}</p>` : ''}
-      <button class="btn" data-act="synctickers">重新同步代碼清單</button>
+      ${ownerOnly('<button class="btn" data-act="synctickers">重新同步代碼清單</button>')}
       <p class="hint">代碼清單以明文存放，報價排程需要讀取；估值數字全部加密。</p></section>
     <section class="panel"><h3>安全</h3>
       <button class="btn" data-act="lock">鎖定此裝置（清除本機金鑰與快取）</button>
-      <button class="btn danger" data-act="reset">刪除雲端全部資料並重設密語</button></section>`;
+      ${ownerOnly('<button class="btn danger" data-act="reset">刪除雲端全部資料並重設密語</button>')}</section>`;
 }
 
 async function onUpload(form) {
