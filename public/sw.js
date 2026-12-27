@@ -1,7 +1,7 @@
 // App 外殼快取（離線可開）；/api 一律走網路，不快取
-const CACHE = 'valuation-shell-v6';
+const CACHE = 'valuation-shell-v7';
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon.svg', '/icon-192.png',
-  '/js/app.js', '/js/api.js', '/js/calc.js', '/js/charts.js', '/js/crypto.js', '/js/idb.js'];
+  '/js/app.js', '/js/api.js', '/js/calc.js', '/js/charts.js', '/js/crypto.js', '/js/idb.js', '/js/jp.js', '/js/jpview.js'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

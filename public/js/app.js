@@ -3,6 +3,8 @@ import { ITERATIONS, randomB64, deriveKey, encryptJson, decryptJson, makeVerifie
 import { idbGet, idbSet, idbDel, idbClear } from './idb.js';
 import { SECTORS, UNCLASSIFIED, FILTERS, SORTS, buildStock, sectorGrowth, fmt, pct } from './calc.js';
 import { esc, miniRange, rangeChart, sparkline } from './charts.js';
+import { isJpFile, validateJp, diffJp, mergeVersion, toFix, dText } from './jp.js';
+import { jpHome, jpSector, jpFilter, jpMarket, jpStock, jpUpload, jpVersions } from './jpview.js';
 
 const $ = (sel) => document.querySelector(sel);
 const view = $('#view');
@@ -19,6 +21,9 @@ const S = {
   timer: null,
   isOwner: false,
   email: '',
+  // 日股：和美股分開，只有擁有者會載入
+  market: 'us',
+  jp: { ready: false, versions: [], current: null, failed: [], filters: new Set(), sort: 'up', s33: '', pending: null },
 };
 
 // ---------- 啟動 ----------
@@ -39,6 +44,7 @@ async function init() {
     S.email = me?.email || '';
     if (!S.meta) return showMessage('無法連線', '第一次使用需要網路連線。');
   }
+  if (!S.isOwner) await clearJpCache();
   if (!S.meta?.salt) return S.isOwner ? showSetup() : showMessage('尚未啟用', '擁有者尚未設定密語與上傳資料。');
   const key = await idbGet('key');
   if (key && (await checkVerifier(key, S.meta.verifier))) {
@@ -126,9 +132,17 @@ async function afterUnlock() {
   await loadData();
   await refreshQuotes();
   clearInterval(S.timer);
-  S.timer = setInterval(() => document.visibilityState === 'visible' && refreshQuotes().then(render), 60_000);
+  S.timer = setInterval(() => document.visibilityState === 'visible' && refreshQuotes().then(renderQuotes), 60_000);
   render();
+  if (S.isOwner) {
+    await loadJp();
+    if (isJpView() || (location.hash === '#/settings' && !$('#uploadForm')?.file.files.length)) render();
+  }
 }
+
+const isJpView = () => S.isOwner && (location.hash === '#/jp' || location.hash.startsWith('#/jp/'));
+// 日股頁沒有即時報價，報價更新時不重畫，避免捲動位置與上傳確認被重置
+const renderQuotes = () => isJpView() || render();
 
 // ---------- 資料 ----------
 async function loadData() {
@@ -169,6 +183,54 @@ async function loadData() {
   S.current = S.episodes.find((e) => e.id === saved) || S.episodes[0] || null;
 }
 
+// 日股讀取失敗時不影響美股：有快取用快取，沒有就略過
+async function loadJp() {
+  let list;
+  try {
+    list = (await api.listJp()).items;
+    await idbSet('jpbloblist', list);
+  } catch {
+    list = (await idbGet('jpbloblist')) || [];
+  }
+  const files = [];
+  const failed = [];
+  for (const b of list) {
+    try {
+      let enc = await idbGet(`jpblob:${b.id}`);
+      if (!enc) {
+        const r = await api.getJp(b.id);
+        enc = { iv: r.iv, ct: r.ct };
+        await idbSet(`jpblob:${b.id}`, enc);
+      }
+      files.push({ ...b, data: await decryptJson(S.key, enc) });
+    } catch {
+      failed.push(b);
+    }
+  }
+  const versions = files
+    .filter((f) => f.fix === 0)
+    .map((f) => {
+      const fixes = files.filter((x) => x.version === f.version && x.fix > 0).sort((a, b) => a.fix - b.fix);
+      return { ...f, fixes, data: mergeVersion(f.data, fixes.map((x) => x.data)) };
+    })
+    .sort((a, b) => b.version.localeCompare(a.version));
+  // 完整檔讀不到時，它的修正檔也不能用
+  for (const f of files) if (f.fix > 0 && !versions.some((v) => v.version === f.version)) failed.push(f);
+  const saved = await idbGet('jpcurrent');
+  S.jp.versions = versions;
+  S.jp.current = versions.find((v) => v.version === saved) || versions[0] || null;
+  S.jp.failed = failed;
+  S.jp.ready = true;
+}
+
+async function clearJpCache() {
+  const list = await idbGet('jpbloblist');
+  if (!list) return;
+  for (const b of list) await idbDel(`jpblob:${b.id}`);
+  await idbDel('jpbloblist');
+  await idbDel('jpcurrent');
+}
+
 async function refreshQuotes() {
   try {
     S.quotes = await api.quotes();
@@ -188,9 +250,14 @@ function models(ep = S.current) {
 function render() {
   if (!S.key) return;
   const h = location.hash || '#/';
+  if (h !== '#/settings') S.market = isJpView() ? 'jp' : 'us';
+  if (h !== '#/jp/upload') S.jp.pending = null;
   window.scrollTo(0, 0);
+  renderTabbar();
   document.querySelectorAll('#tabbar a').forEach((a) => a.classList.toggle('on', h === a.getAttribute('href') || (h === '' && a.getAttribute('href') === '#/') || !!(a.dataset.prefix && h.startsWith(a.dataset.prefix))));
   renderTopbar();
+  renderSwitch(h);
+  if (isJpView()) return renderJp(h);
   if (!S.current && !h.startsWith('#/settings')) {
     view.innerHTML = `<section class="center"><h1>尚無資料</h1><p>${S.isOwner ? '到「設定」上傳估值 JSON 檔。' : '擁有者尚未上傳資料。'}</p>${S.isOwner ? '<a class="btn primary" href="#/settings">前往設定</a>' : ''}</section>`;
     return;
@@ -203,7 +270,61 @@ function render() {
   renderHome();
 }
 
+// 美股／日股切換鈕，只有擁有者看得到
+function renderSwitch(h) {
+  let el = $('#market');
+  if (!el) {
+    el = document.createElement('nav');
+    el.id = 'market';
+    el.setAttribute('aria-label', '市場');
+    view.before(el);
+  }
+  el.hidden = !S.isOwner || h.startsWith('#/settings') || h === '#/jp/upload';
+  const jp = S.market === 'jp';
+  el.innerHTML = `<a href="#/" class="${jp ? '' : 'on'}" ${jp ? '' : 'aria-current="page"'}>美股</a><a href="#/jp" class="${jp ? 'on' : ''}" ${jp ? 'aria-current="page"' : ''}>日股</a>`;
+}
+
+function renderTabbar() {
+  const jp = S.market === 'jp';
+  const [home, filter, market] = document.querySelectorAll('#tabbar a');
+  home.setAttribute('href', jp ? '#/jp' : '#/');
+  home.dataset.prefix = jp ? '#/jp/s/' : '#/s/';
+  home.lastChild.textContent = jp ? '業種' : '板塊';
+  filter.setAttribute('href', jp ? '#/jp/filter' : '#/filter');
+  market.setAttribute('href', jp ? '#/jp/market' : '#/market');
+}
+
+function renderJp(h) {
+  const J = S.jp;
+  if (h === '#/jp/upload') {
+    if (!J.pending) return location.replace('#/settings');
+    view.innerHTML = jpUpload(J.pending);
+    return;
+  }
+  if (!J.ready) return (view.innerHTML = '<p class="center hint">讀取日股資料中…</p>');
+  if (!J.current) {
+    view.innerHTML = '<section class="center"><h1>尚無日股資料</h1><p>到「設定」上傳日股 JSON 檔。</p><a class="btn primary" href="#/settings">前往設定</a></section>';
+    return;
+  }
+  const ver = J.current;
+  if (h.startsWith('#/jp/s/')) return (view.innerHTML = jpSector(ver, decodeURIComponent(h.slice(7)), J.sort, J.s33));
+  if (h.startsWith('#/jp/t/')) return (view.innerHTML = jpStock(ver, decodeURIComponent(h.slice(7)), J.versions));
+  if (h === '#/jp/filter') return (view.innerHTML = jpFilter(ver, J.filters, J.sort));
+  if (h === '#/jp/market') return (view.innerHTML = jpMarket(ver));
+  const now = new Set(ver.data.stocks.map((s) => s.code));
+  const others = new Map();
+  for (const v of J.versions) for (const s of v.data.stocks) if (!now.has(s.code) && !others.has(s.code)) others.set(s.code, s);
+  view.innerHTML = jpHome(ver, [...others.values()]);
+}
+
 function renderTopbar() {
+  if (S.market === 'jp') {
+    const v = S.jp.current;
+    const dates = (v?.data.stocks || []).map((s) => s.closeDate).filter(Boolean).sort();
+    const old = v && v !== S.jp.versions[0] ? '・舊版本' : '';
+    $('#topbar').innerHTML = `<span class="snap">${v ? `日股 ${esc(v.version)}${v.fixes.length ? ` 修正 ${v.fixes[v.fixes.length - 1].fix}` : ''}${old}` : '日股'}</span><span class="qtime">${dates.length ? `收盤價 ${esc(dText(dates[dates.length - 1]))}` : ''}</span>`;
+    return;
+  }
   const q = S.quotes;
   const t = q.updated ? new Date(q.updated).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '—';
   const count = Object.keys(q.quotes || {}).length;
@@ -384,10 +505,11 @@ async function renderSettings() {
         <button class="btn primary" type="submit">加密並上傳</button>
         <p class="hint" id="upMsg" role="status"></p>
       </form>
-      <p class="hint">估值檔：含 stocks 陣列的 JSON。板塊對照檔：{"sectors": {"RTX": "工業", …}}。</p></section>`)}
+      <p class="hint">估值檔：含 stocks 陣列的 JSON。板塊對照檔：{"sectors": {"RTX": "工業", …}}。日股檔：選檔後先看差異，確認才上傳，標籤欄不用填。</p></section>`)}
     <section class="panel"><h3>估值快照</h3><ul class="blobs">${eps.map(item).join('') || '<li class="hint">無</li>'}</ul></section>
     <section class="panel"><h3>板塊對照</h3><ul class="blobs">${secs.slice(0, 1).map(item).join('') || '<li class="hint">未上傳，全部歸「未分類」</li>'}</ul>
       ${unmapped.length ? `<p class="hint">未分類 ${unmapped.length} 支：${esc(unmapped.join('、'))}</p>` : ''}</section>
+    ${ownerOnly(jpVersions(S.jp.versions, S.jp.current, S.jp.failed))}
     <section class="panel"><h3>即時報價</h3>
       <p>來源：${esc(S.quotes.source || '—')}；最近更新：${S.quotes.updated ? esc(new Date(S.quotes.updated).toLocaleString('zh-TW')) : '尚無'}；已取得 ${Object.keys(S.quotes.quotes || {}).length} / ${S.quotes.total ?? '—'} 支</p>
       <p class="hint">排程最近執行：${S.quotes.lastRun ? esc(new Date(S.quotes.lastRun).toLocaleString('zh-TW')) : '尚未執行'}${S.quotes.lastRun ? `；失敗請求 ${S.quotes.lastErrors ?? 0} 次` : ''}</p>
@@ -409,6 +531,7 @@ async function onUpload(form) {
   } catch {
     return (msg.textContent = '不是有效的 JSON');
   }
+  if (isJpFile(obj)) return startJpUpload(obj);
   let kind;
   let payload;
   if (Array.isArray(obj.stocks)) {
@@ -438,6 +561,62 @@ async function onUpload(form) {
     await syncTickers();
     render();
   } catch (e) {
+    msg.textContent = e instanceof AuthError ? '登入已過期，請重新整理' : `失敗：${e.message}`;
+  }
+}
+
+// ---------- 日股上傳 ----------
+async function startJpUpload(file) {
+  const J = S.jp;
+  $('#upMsg').textContent = '檢查中…';
+  await loadJp(); // 先取最新的版本清單，另一台裝置剛上傳的也要比到
+  const report = validateJp(file);
+  const same = J.versions.find((v) => v.version === file.version);
+  const isFix = file.fixesVersion != null;
+  if (isFix && !same) report.errors.push(`找不到 ${file.version} 的完整檔，不能上傳修正檔`);
+  const older = J.versions.find((v) => v.version < file.version);
+  const prev = same || older || null;
+  const p = { file, report, isFix, exists: !!same, against: prev ? prev.version : null, diff: null, changed: 0, fixNo: null };
+  if (!report.errors.length) {
+    p.diff = diffJp(file.stocks, prev?.data || null);
+    if (isFix) p.diff.removed = [];
+    if (same) {
+      p.fixNo = Math.max(0, ...same.fixes.map((f) => f.fix)) + 1;
+      p.changed = toFix(file, same.data).stocks.length;
+      if (!p.changed && isFix) report.errors.push(`內容和目前的 ${file.version} 相同，沒有要修正的個股`);
+    }
+  }
+  J.pending = p;
+  location.hash === '#/jp/upload' ? render() : (location.hash = '#/jp/upload');
+}
+
+function jpToFix() {
+  const J = S.jp;
+  const p = J.pending;
+  const same = J.versions.find((v) => v.version === p?.file.version);
+  if (!same) return;
+  const file = toFix(p.file, same.data);
+  J.pending = { ...p, file, isFix: true, report: validateJp(file), diff: { rows: diffJp(file.stocks, same.data).rows, removed: p.diff.removed } };
+  render();
+}
+
+async function jpConfirm(btn) {
+  const J = S.jp;
+  const p = J.pending;
+  if (!p || p.report.errors.length || btn.disabled) return;
+  const msg = $('#jpMsg');
+  btn.disabled = true;
+  msg.textContent = '加密中…';
+  try {
+    const enc = await encryptJson(S.key, p.file);
+    const { id } = await api.addJp({ version: p.file.version, fix: p.isFix ? p.fixNo : 0, ...enc });
+    await idbSet(`jpblob:${id}`, enc);
+    await idbSet('jpcurrent', p.file.version);
+    await loadJp();
+    J.pending = null;
+    location.hash = '#/jp';
+  } catch (e) {
+    btn.disabled = false;
     msg.textContent = e instanceof AuthError ? '登入已過期，請重新整理' : `失敗：${e.message}`;
   }
 }
@@ -481,7 +660,37 @@ document.addEventListener('click', async (ev) => {
     await syncTickers();
     return render();
   }
+  const J = S.jp;
+  if (t.dataset.jpsort) return (J.sort = t.dataset.jpsort), render();
+  if (t.dataset.jp33 !== undefined) return (J.s33 = t.dataset.jp33), render();
+  if (t.dataset.jpfilter) {
+    J.filters.has(t.dataset.jpfilter) ? J.filters.delete(t.dataset.jpfilter) : J.filters.add(t.dataset.jpfilter);
+    return render();
+  }
+  if (t.dataset.jpuse) {
+    J.current = J.versions.find((v) => v.version === t.dataset.jpuse) || J.current;
+    await idbSet('jpcurrent', J.current.version);
+    return render();
+  }
+  if (t.dataset.jpdel) {
+    if (!confirm('確定刪除這筆日股雲端資料？')) return;
+    try {
+      await api.delJp(t.dataset.jpdel);
+    } catch (e) {
+      return alert(`刪除失敗：${e.message}`);
+    }
+    await idbDel(`jpblob:${t.dataset.jpdel}`);
+    await loadJp();
+    return render();
+  }
   const act = t.dataset.act;
+  if (act === 'jpupload') return jpConfirm(t);
+  if (act === 'jpfix') return jpToFix();
+  if (act === 'jpcancel') {
+    J.pending = null;
+    location.hash = '#/settings';
+    return;
+  }
   if (act === 'relogin') location.reload();
   if (act === 'synctickers') {
     await syncTickers();
@@ -500,9 +709,13 @@ document.addEventListener('click', async (ev) => {
   }
 });
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => {
+  // 33 業種的選擇只在同一個業種頁內有效
+  if (!location.hash.startsWith('#/jp/t/')) S.jp.s33 = '';
+  render();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.key) refreshQuotes().then(render);
+  if (document.visibilityState === 'visible' && S.key) refreshQuotes().then(renderQuotes);
 });
 
 init().catch((e) => {

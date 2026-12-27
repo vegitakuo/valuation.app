@@ -34,7 +34,7 @@ export async function onRequestDelete({ request, env }) {
     return err('格式錯誤');
   }
   if (body?.confirm !== 'DELETE ALL') return err('需要確認字串');
-  await env.DB.batch([env.DB.prepare('DELETE FROM blobs'), env.DB.prepare("DELETE FROM meta WHERE k = 'crypto'")]);
+  await env.DB.batch([env.DB.prepare('DELETE FROM blobs'), env.DB.prepare('DELETE FROM jp_blobs'), env.DB.prepare("DELETE FROM meta WHERE k = 'crypto'")]);
   await env.KV.delete('tickers');
   return json({ ok: true });
 }

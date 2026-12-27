@@ -167,3 +167,54 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .blobs li > span { flex: 1; display: flex; flex-direction: column; }
 .blobs small { color: var(--ink2); font-size: 11px; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
+
+/* 美股／日股切換 */
+#market { display: flex; padding: 8px 16px 10px; background: var(--surface); border-bottom: 1px solid var(--border); }
+#market a { flex: 1; text-align: center; font-size: 15px; padding: 9px 8px; min-height: 40px; border: 1px solid var(--border); }
+#market a:first-child { border-radius: 10px 0 0 10px; }
+#market a:last-child { border-radius: 0 10px 10px 0; border-left: 0; }
+#market a.on { background: var(--accent); color: var(--on-accent); font-weight: 600; border-color: transparent; }
+
+/* 日股頁 */
+:root { --on-accent: #ffffff; --jp-mid: #b8571f; }
+@media (prefers-color-scheme: dark) { :root { --on-accent: #0b0b0b; --jp-mid: #f6a06f; } }
+.jp-one { grid-template-columns: 1fr; margin-bottom: 14px; }
+.jp-up { color: var(--up); }
+.jp-down { color: var(--down); }
+.jp-warn { background: var(--warn-bg); color: var(--warn); }
+.jp-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jp-line { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.jp-line span:first-child { color: var(--ink2); }
+.jp-tags { margin-top: 6px; }
+.jp-ind { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--grid); font-size: 14px; }
+.jp-ind small { color: var(--ink2); font-size: 13px; white-space: nowrap; }
+.c-head + .jp-ind { margin-top: 6px; }
+.jp-legend { margin: 0 4px 10px; }
+.jp-legend span { white-space: nowrap; }
+.jp-sw-band { background: var(--band27); }
+.jp-sw-mid { background: var(--jp-mid); width: 2px; height: 14px; border-radius: 0; }
+.jp-sw-price { background: var(--ink); width: 4px; height: 14px; border-radius: 0; }
+svg.jp-range { width: 100%; height: auto; display: block; margin: 6px 0 2px; }
+svg.jp-chart { width: 100%; height: auto; display: block; }
+.jp-band { fill: var(--band27); }
+.jp-band.soft { opacity: 0.35; }
+.jp-mid { stroke: var(--jp-mid); stroke-width: 2; }
+.jp-mid.dash { stroke-width: 1.5; stroke-dasharray: 4 3; }
+.jp-price { stroke: var(--ink); stroke-width: 4; }
+.jp-price-ring { stroke: var(--surface); stroke-width: 7; }
+.jp-gap { fill: var(--chip); }
+.jp-dot { fill: var(--accent); }
+.jp-tick { fill: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.jp-val { fill: var(--ink); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.grid-t th.num { text-align: right; }
+.jp-was td { color: var(--ink2); border-bottom-color: var(--grid); padding-top: 0; }
+.jp-diff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.jp-diff.four { grid-template-columns: repeat(4, 1fr); }
+.jp-diff div { background: var(--plane); border-radius: 10px; padding: 8px 10px; }
+.jp-diff b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.jp-diff small { color: var(--ink2); font-size: 13px; }
+.panel .btn.jp-wide, .btn.jp-wide { display: block; width: 100%; margin: 8px 0 0; }
+.btn.primary.jp-wide { color: var(--on-accent); }
+.jp-sub { padding-left: 14px !important; }
+.jp-note { margin: -6px 4px 12px; }
+.alert p { margin: 6px 0 0; }

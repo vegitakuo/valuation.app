@@ -109,6 +109,14 @@ export async function onRequest(context) {
     });
   }
 
+  // 日股資料只有擁有者能讀（各端點內另外再檢查一次）
+  if (/^\/api\/jp(\/|$)/.test(url.pathname) && !context.data.isOwner) {
+    return new Response(JSON.stringify({ error: '沒有權限' }), {
+      status: 403,
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+    });
+  }
+
   const res = await next();
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
