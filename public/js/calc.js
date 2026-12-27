@@ -111,7 +111,8 @@ export function buildStock(s, sectorMap, quote) {
   if (s.note) flags.push(s.note);
   for (const n of s.recheck_notes || []) flags.push(n);
   if (sup.note) flags.push(`支撐：${sup.note}`);
-  const fyLabel = s.fiscal_year_end_month === 12 ? '自然年' : `財年${s.fiscal_year_end_month}月截止`;
+  const fyEnd = Number(s.fiscal_year_end_month);
+  const fyLabel = !fyEnd ? '財年未填' : fyEnd === 12 ? '自然年' : `財年${s.fiscal_year_end_month}月截止`;
   return {
     raw: s,
     ticker: s.ticker,
@@ -137,6 +138,18 @@ export function buildStock(s, sectorMap, quote) {
     issues,
     flags,
   };
+}
+
+// 一檔格式有誤時只標示這一檔，不讓整頁打不開
+export function safeBuild(s, sectorMap, quote) {
+  try {
+    return buildStock(s, sectorMap, quote);
+  } catch (e) {
+    const text = (v) => (typeof v === 'string' && v ? v : null);
+    const ticker = text(s?.ticker) || '（無代碼）';
+    const m = buildStock({ ticker, ticker_base: text(s?.ticker_base) || ticker, fiscal_year_end_month: s?.fiscal_year_end_month }, sectorMap, quote);
+    return { ...m, episode: s?.episode, flags: [`資料格式錯誤，沒有計算（${e.message}）`] };
+  }
 }
 
 export const FILTERS = [

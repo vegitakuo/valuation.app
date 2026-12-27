@@ -23,6 +23,10 @@ export const JP17 = [
 ];
 
 const isNum = (v) => typeof v === 'number' && isFinite(v);
+const isStr = (v) => typeof v === 'string';
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const optNum = (v) => v == null || isNum(v);
+const optStr = (v) => v == null || isStr(v);
 const pos = (v) => (isNum(v) && v > 0 ? v : null);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -141,8 +145,12 @@ export function validateJp(o) {
   if (typeof o.version !== 'string' || !VERSION.test(o.version)) E('版本名稱要像 2026Q4');
   if (!DATE.test(o.dataDate || '')) E('缺少資料日');
   if (o.fixesVersion != null && o.fixesVersion !== o.version) E('修正檔的版本名稱和對應的版本不同');
-  const months = o.months || [];
-  if (!Array.isArray(months) || months.some((m) => !MONTH.test(m))) E('月份清單格式錯誤');
+  const months = Array.isArray(o.months) ? o.months : [];
+  if (!Array.isArray(o.months) || months.some((m) => !isStr(m) || !MONTH.test(m))) E('月份清單格式錯誤');
+  const t = o.topix;
+  if (t != null && (!isObj(t) || !optNum(t.close) || !optNum(t.forecastPe) || !optStr(t.note) || (t.analystPe != null && !(isNum(t.analystPe.median) && isNum(t.analystPe.low) && isNum(t.analystPe.high))))) E('TOPIX 資料格式錯誤');
+  const u = o.universe;
+  if (u != null && (!isObj(u) || (u.counts != null && (!isObj(u.counts) || Object.values(u.counts).some((n) => !Number.isInteger(n) || n < 0))))) E('TOPIX 名單檔數格式錯誤');
   if (!Array.isArray(o.stocks) || !o.stocks.length) {
     E('檔案裡沒有個股');
     return { errors, summary: null };
@@ -161,12 +169,19 @@ export function validateJp(o) {
     const ind = JP17.find((x) => x.ja === s.topix17);
     if (!ind) E(`${id}：業種「${s.topix17}」不在 TOPIX-17`);
     else if (!ind.s33.includes(s.sector33)) E(`${id}：33 業種「${s.sector33}」不屬於「${s.topix17}」`);
+    if (!Number.isInteger(s.fyEndMonth) || s.fyEndMonth < 1 || s.fyEndMonth > 12) E(`${id}：決算月錯誤`);
+    if (!optStr(s.peNote)) E(`${id}：PE 說明不是文字`);
+    if (s.alerts != null && (!Array.isArray(s.alerts) || s.alerts.some((a) => !isStr(a?.title) || !isStr(a?.text)))) E(`${id}：提醒欄格式錯誤`);
+    if (s.eps != null && !isObj(s.eps)) E(`${id}：EPS 格式錯誤`);
+    if (!optStr(s.eps?.source)) E(`${id}：EPS 來源不是文字`);
+    if (s.eps?.missingMonths != null && (!Array.isArray(s.eps.missingMonths) || s.eps.missingMonths.some((m) => !isStr(m) || !MONTH.test(m)))) E(`${id}：缺少的月份格式錯誤`);
+    if (s.eps?.previous != null && !(isNum(s.eps.previous.value) && isStr(s.eps.previous.fy))) E(`${id}：前次財測格式錯誤`);
     if (s.close != null && !pos(s.close)) E(`${id}：收盤價錯誤`);
     if (s.close != null && !DATE.test(s.closeDate || '')) E(`${id}：缺少收盤價日期`);
     const e = s.eps?.value;
     if (e != null && !isNum(e)) E(`${id}：EPS 不是數字`);
     if (isNum(e) && !(s.eps.period === 'CY2027' || /^CY\d{4}$/.test(s.eps.period || '') || MONTH.test(s.eps.period || ''))) E(`${id}：缺少 EPS 的年度`);
-    if (!Array.isArray(s.splits || []) || (s.splits || []).some((x) => !pos(x.ratio) || !DATE.test(x.effective || ''))) E(`${id}：分割資料錯誤`);
+    if (!Array.isArray(s.splits || []) || (s.splits || []).some((x) => !pos(x?.ratio) || !DATE.test(x.effective || ''))) E(`${id}：分割資料錯誤`);
     const p = s.pe;
     if (p && p.median != null && !(pos(p.p25) && p.p25 <= p.median && p.median <= p.p75)) E(`${id}：PE 順序錯誤`);
     const h = s.history;

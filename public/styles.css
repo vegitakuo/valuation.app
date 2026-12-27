@@ -50,8 +50,9 @@ body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 a { color: inherit; text-decoration: none; }
 [hidden] { display: none !important; }
 
+#head { position: sticky; top: 0; z-index: 5; }
 #topbar {
-  position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: space-between; align-items: center;
   padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 13px;
 }
 #topbar .snap { font-weight: 600; }
@@ -167,6 +168,13 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .blobs li > span { flex: 1; display: flex; flex-direction: column; }
 .blobs small { color: var(--ink2); font-size: 11px; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
+
+/* 頂端提示列 */
+#notice { background: var(--warn-bg); border-bottom: 1px solid var(--border); font-size: 13px; }
+#notice > div { display: flex; align-items: center; gap: 8px; padding: 6px 16px; }
+#notice span { flex: 1; }
+#notice .btn { white-space: nowrap; }
+#notice .btn.primary { color: var(--on-accent); }
 
 /* 美股／日股切換 */
 #market { display: flex; padding: 8px 16px 10px; background: var(--surface); border-bottom: 1px solid var(--border); }

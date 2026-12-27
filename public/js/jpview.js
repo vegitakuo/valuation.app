@@ -251,7 +251,7 @@ export function jpMarket(ver) {
     return `<tr><td>${esc(x.zh)}</td><td class="num">${l.length}／${counts[x.ja] ?? '—'}</td><td class="num">${l.length ? gap(median(l.map((m) => m.up))) : '—'}</td><td class="num">${esc(fmt(median(l.map((m) => m.stats.median)), 1))}</td></tr>`;
   }).join('');
   return `<h2 class="sec-title">TOPIX</h2><div class="cards jp-one">${topixCard(t)}</div>${t?.note ? `<p class="hint jp-note">${esc(t.note)}</p>` : ''}
-    <section class="panel"><h3>17 業種</h3><table class="grid-t"><thead><tr><th>業種</th><th class="num">有估值／名單</th><th class="num">距中位</th><th class="num">5 年 PE 中位</th></tr></thead><tbody>${rows}</tbody></table><p class="hint">一個業種有多檔時取中位數。</p></section>`;
+    <section class="panel"><h3>17 業種</h3><div class="scroll"><table class="grid-t"><thead><tr><th>業種</th><th class="num">有估值／名單</th><th class="num">距中位</th><th class="num">5 年 PE 中位</th></tr></thead><tbody>${rows}</tbody></table></div><p class="hint">一個業種有多檔時取中位數。</p></section>`;
 }
 
 const WHERE = { below: '低於價值區間', above: '高於價值區間', in: '在價值區間內' };
@@ -336,7 +336,7 @@ export function jpUpload(p) {
   const big = rows.filter((r) => r.big);
   const action = exists && !isFix
     ? `<div class="alert"><b>${esc(file.version)} 已經存在</b><br>不會覆蓋。可以另存為修正檔，只存有變動的 ${p.changed} 檔，原來的檔案保留。</div>${p.changed ? '<button class="btn primary jp-wide" data-act="jpfix">另存為修正檔</button>' : ''}`
-    : `<p>${isFix ? `存成 <b>${esc(title)}</b>，原來的 ${esc(file.version)} 不會改動。` : `存成新版本 <b>${esc(file.version)}</b>，之後每季另存，不覆蓋。`}</p><button class="btn primary jp-wide" data-act="jpupload">確認，加密並上傳</button>`;
+    : `<p>${isFix ? `存成 <b>${esc(title)}</b>，原來的 ${esc(file.version)} 不會改動。` : `存成新版本 <b>${esc(file.version)}</b>，之後每季另存，不覆蓋。`}</p><button class="btn primary jp-wide" data-act="jpupload" ${p.busy ? 'disabled' : ''}>確認，加密並上傳</button>`;
   return `${head}
     <section class="panel"><table class="kv"><tbody><tr><th>格式檢查</th><td>通過</td></tr>
       <tr><th>有公司財測</th><td>${S.total - S.noEps.length} 檔</td></tr>
@@ -350,7 +350,7 @@ export function jpUpload(p) {
       ${table(rows.slice(0, LIMIT))}${rows.length > LIMIT ? `<details><summary>其餘 ${rows.length - LIMIT} 檔</summary>${table(rows.slice(LIMIT))}</details>` : ''}
       ${diff.removed.length ? `<p class="hint">${isFix ? '修正檔沒有包含，維持原來的資料' : '移出'}：${esc(diff.removed.map((r) => `${r.code} ${r.name}`).join('、'))}</p>` : ''}
       <p class="hint">${rows.some((r) => r.split) ? '＊前次已換算成分割後的股數。' : ''}${count('year') ? '換年度的個股不算上修或下修。' : ''}變動超過 30% 會另外警告，這次 ${big.length} 檔。</p></section>
-    <section class="panel">${action}${cancel}<p class="hint" id="jpMsg" role="status"></p></section>`;
+    <section class="panel">${action}${cancel}<p class="hint" id="jpMsg" role="status">${esc(p.msg || '')}</p></section>`;
 }
 
 // 設定頁的日股版本清單
