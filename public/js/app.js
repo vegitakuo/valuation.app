@@ -633,12 +633,12 @@ const ownerOnly = (html) => (S.isOwner ? html : '');
 const PANELS = {
   us: () => {
     const eps = S.blobs.filter((b) => b.kind === 'episode');
-    return `<section class="panel"><h3>估值快照</h3><ul class="blobs">${eps.map(blobItem).join('') || '<li class="hint">無</li>'}</ul></section>`;
+    return `<section class="panel"><h3>美股估值快照</h3><ul class="blobs">${eps.map(blobItem).join('') || '<li class="hint">無</li>'}</ul></section>`;
   },
   sectors: () => {
     const secs = S.blobs.filter((b) => b.kind === 'sectors');
     const unmapped = models().filter((m) => m.sector === UNCLASSIFIED).map((m) => m.ticker);
-    return `<section class="panel"><h3>板塊對照</h3><ul class="blobs">${secs.slice(0, 1).map(blobItem).join('') || '<li class="hint">未上傳，全部歸「未分類」</li>'}</ul>
+    return `<section class="panel"><h3>美股板塊對照</h3><ul class="blobs">${secs.slice(0, 1).map(blobItem).join('') || '<li class="hint">未上傳，全部歸「未分類」</li>'}</ul>
       ${unmapped.length ? `<p class="hint">未分類 ${unmapped.length} 支：${esc(unmapped.join('、'))}</p>` : ''}</section>`;
   },
   jp: () => ownerOnly(jpVersions(S.jp.versions, S.jp.current, S.jp.failed)),
@@ -686,7 +686,7 @@ function renderSettings() {
         <button class="btn primary" type="submit" ${S.uploading ? 'disabled' : ''}>加密並上傳</button>
         <p class="hint" id="upMsg" role="status"></p>
       </form>
-      <p class="hint">估值檔：含 stocks 陣列的 JSON。板塊對照檔：{"sectors": {"RTX": "工業", …}}。日股檔：選檔後先看差異，確認才上傳，標籤欄不用填。</p></section>`)}
+      <p class="hint">美股估值檔：含 stocks 陣列的 JSON。美股板塊對照檔：{"sectors": {"RTX": "工業", …}}。日股檔：選檔後先看差異，確認才上傳，標籤欄不用填。</p></section>`)}
     ${panel('us')}${panel('sectors')}${panel('jp')}${panel('quotes')}
     <section class="panel"><h3>安全</h3>
       <button class="btn" data-act="lock">鎖定此裝置（清除本機金鑰與快取）</button>
