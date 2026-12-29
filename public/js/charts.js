@@ -17,32 +17,39 @@ function domain(values) {
   return [lo - pad, hi + pad];
 }
 
-// 清單列用：26 價值區間 + 市價位置
+// 清單列用：一條價值區間 + 市價位置（美股是 26 年，日股是目前版本）
 export function miniRange(m) {
+  return miniBar(m.v26, m.price, '26價值區間');
+}
+
+export function miniBar(r, price, name) {
   const W = 120;
   const H = 18;
-  const r = m.v26;
-  const d = domain([r?.low, r?.high, r?.median, m.price]);
+  const d = domain([r?.low, r?.high, r?.median, price]);
   if (!d || r?.low == null || r?.high == null) return `<svg class="mini" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line class="axis" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/></svg>`;
   const x = (v) => ((v - d[0]) / (d[1] - d[0])) * W;
-  let s = `<svg class="mini" viewBox="0 0 ${W} ${H}" role="img" aria-label="26價值區間 ${fmt(r.low)}–${fmt(r.high)}，市價 ${fmt(m.price)}">`;
+  let s = `<svg class="mini" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)} ${fmt(r.low)}–${fmt(r.high)}，市價 ${fmt(price)}">`;
   s += `<line class="axis" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>`;
   s += `<rect class="band26" x="${x(r.low)}" y="5" width="${Math.max(2, x(r.high) - x(r.low))}" height="8" rx="4"/>`;
   if (r.median != null) s += `<line class="median" x1="${x(r.median)}" x2="${x(r.median)}" y1="3" y2="15"/>`;
-  if (m.price != null) s += `<line class="pricemark-ring" x1="${x(m.price)}" x2="${x(m.price)}" y1="0" y2="${H}"/><line class="pricemark" x1="${x(m.price)}" x2="${x(m.price)}" y1="0" y2="${H}"/>`;
+  if (price != null) s += `<line class="pricemark-ring" x1="${x(price)}" x2="${x(price)}" y1="0" y2="${H}"/><line class="pricemark" x1="${x(price)}" x2="${x(price)}" y1="0" y2="${H}"/>`;
   return s + '</svg>';
 }
 
 // 詳細頁：26 / 27 價值區間、支撐帶、市價線
 export function rangeChart(m, labels = ['26年', '27年']) {
-  const W = 340;
-  const L = 34;
-  const R = 10;
   const rows = [];
   if (m.v26) rows.push({ key: labels[0], r: m.v26, cls: 'band26' });
   if (m.v27) rows.push({ key: labels[1], r: m.v27, cls: 'band27' });
-  const zones = m.support.zones;
-  const vals = [m.price];
+  return valueChart({ rows, zones: m.support.zones, price: m.price });
+}
+
+// 美股與日股共用：每列一個價值區間（rows: [{ key, r:{low,high,median}, cls }]）、支撐帶、價格線
+export function valueChart({ rows, zones = [], price, priceLabel = '市價' }) {
+  const W = 340;
+  const L = Math.max(34, Math.max(0, ...rows.map((x) => String(x.key).length)) * 6.6 + 6);
+  const R = 10;
+  const vals = [price];
   rows.forEach(({ r }) => vals.push(r.low, r.high, r.median));
   zones.forEach((z) => vals.push(z.lo, z.hi));
   const d = domain(vals);
@@ -75,12 +82,12 @@ export function rangeChart(m, labels = ['26年', '27年']) {
       s += `<rect class="${cls}" x="${x(z.lo)}" y="${y + 5}" width="${Math.max(3, x(z.hi) - x(z.lo))}" height="14" rx="2"><title>支撐 ${z.lo}–${z.hi} ${esc(z.label)}</title></rect>`;
     });
   }
-  if (m.price != null) {
-    const px = x(m.price);
+  if (price != null) {
+    const px = x(price);
     s += `<line class="pricemark-ring" x1="${px}" x2="${px}" y1="${top - 6}" y2="${H - 18}"/>`;
     s += `<line class="pricemark" x1="${px}" x2="${px}" y1="${top - 6}" y2="${H - 18}"/>`;
     const anchor = px > W - 60 ? 'end' : px < L + 30 ? 'start' : 'middle';
-    s += `<text class="pricelabel" x="${px}" y="12" text-anchor="${anchor}">市價 ${esc(fmt(m.price))}</text>`;
+    s += `<text class="pricelabel" x="${px}" y="12" text-anchor="${anchor}">${esc(priceLabel)} ${esc(fmt(price))}</text>`;
   }
   return s + '</svg>';
 }

@@ -432,7 +432,7 @@ function renderJp(h) {
   if (h.startsWith('#/jp/s/')) return (view.innerHTML = jpSector(ver, decodeURIComponent(h.slice(7)), J.sort, J.s33For === h ? J.s33 : ''));
   if (h.startsWith('#/jp/t/')) return (view.innerHTML = jpStock(ver, decodeURIComponent(h.slice(7)), J.versions));
   if (h === '#/jp/filter') return (view.innerHTML = jpFilter(ver, J.filters, J.sort));
-  if (h === '#/jp/market') return (view.innerHTML = jpMarket(ver));
+  if (h === '#/jp/market') return (view.innerHTML = jpMarket(ver, J.versions));
   const now = new Set(ver.data.stocks.map((s) => s.code));
   const others = new Map();
   for (const v of J.versions) for (const s of v.data.stocks) if (!now.has(s.code) && !others.has(s.code)) others.set(s.code, s);
