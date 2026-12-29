@@ -1,7 +1,7 @@
 // 日股畫面：只回傳 HTML 字串。不用 inline style（CSP），顏色與間距由 styles.css 的 jp- class 控制。
 import { fmt, pct } from './calc.js';
 import { esc } from './charts.js';
-import { JP17, buildJp, peSeries, splitFactor, periodText, missingText, gapText, mText, dText } from './jp.js';
+import { JP17, PB_MIN, buildJp, peSeries, splitFactor, periodText, missingText, gapText, monthRuns, mText, dText } from './jp.js';
 
 const yen = (v) => (v == null || !isFinite(v) ? '—' : `¥${v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}`);
 const yen0 = (v) => (v == null ? '—' : `¥${fmt(v, 0)}`);
@@ -20,6 +20,7 @@ export const JP_FILTERS = [
   { id: 'above', label: '高於價值上限', test: (m) => m.where === 'above' },
   { id: 'epsUp', label: 'EPS 最新上修', test: (m) => m.rev === 1 },
   { id: 'epsDown', label: 'EPS 最新下修', test: (m) => m.rev === -1 },
+  { id: 'pb1', label: 'PB 低於 1', test: (m) => m.pb?.cur != null && m.pb.cur < 1 },
   { id: 'short', label: 'PE 月數不足', test: (m) => !m.stats || (m.raw.history && m.stats.n < m.raw.history.eps.length) },
   { id: 'noValue', label: '沒有估值', test: (m) => !m.v },
 ];
@@ -44,6 +45,8 @@ function peTag(m, months) {
 
 const epsTag = (m) => (m.eps == null ? '<span class="tag jp-warn">沒有財測</span>' : `<span class="tag ${m.loss ? 'jp-warn' : ''}">${esc(m.raw.eps.source || '公司財測')}・${esc(periodText(m.raw.eps.period))}${m.loss ? '・虧損' : ''}</span>`);
 
+const staleTag = (m) => (m.raw.history?.stale?.length ? ` <span class="tag jp-warn">沿用舊財測 ${m.raw.history.stale.length} 個月</span>` : '');
+
 function rangeBar(m) {
   if (!m.v || !m.price) return '';
   const W = 320;
@@ -63,7 +66,8 @@ function row(m, months) {
     ${rangeBar(m)}
     <div class="jp-line"><span>距中位價${m.v ? ` ${esc(yen0(m.v.median))}` : ''}</span><span>${gap(m.up)}</span></div>
     <div class="jp-line"><span>現價 PE／5 年中位</span><span>${esc(fmt(m.cur, 1))}／${esc(fmt(m.stats?.median, 1))}</span></div>
-    <div class="jp-tags">${epsTag(m)} ${peTag(m, months)}</div>
+    ${m.pb?.cur != null ? `<div class="jp-line"><span>目前 PB${m.pb.enough ? '／5 年中位' : ''}</span><span>${esc(fmt(m.pb.cur, 2))}${m.pb.enough ? `／${esc(fmt(m.pb.median, 2))}` : ''}</span></div>
+    ` : ''}<div class="jp-tags">${epsTag(m)} ${peTag(m, months)}${staleTag(m)}</div>
   </a>`;
 }
 
@@ -96,7 +100,7 @@ const runsOf = (arr, test) => {
   return out;
 };
 
-function frame(months, lo, hi, T, B) {
+function frame(months, lo, hi, T, B, year = (m) => m.endsWith('-01')) {
   const n = months.length;
   const x = (i) => LX + ((RX - LX) * i) / Math.max(1, n - 1);
   const y = (v) => B - ((v - lo) / (hi - lo)) * (B - T);
@@ -104,7 +108,7 @@ function frame(months, lo, hi, T, B) {
     .map((t) => `<line class="grid" x1="${LX}" x2="${RX}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text class="jp-tick" x="${LX - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${esc(String(t))}</text>`)
     .join('');
   months.forEach((m, i) => {
-    if (m.endsWith('-01')) g += `<text class="jp-tick" x="${x(i).toFixed(1)}" y="${B + 17}">${m.slice(0, 4)}</text>`;
+    if (year(m, i)) g += `<text class="jp-tick" x="${x(i).toFixed(1)}" y="${B + 17}">${m.slice(0, 4)}</text>`;
   });
   return { x, y, g };
 }
@@ -153,7 +157,14 @@ function epsChart(m, months) {
   const B = 122;
   const lo = Math.min(0, ...v) * 1.1;
   const { x, y, g } = frame(months, lo, Math.max(...v, 0.01) * 1.14, T, B);
-  let o = g;
+  let o = '';
+  const half = (RX - LX) / Math.max(1, months.length - 1) / 2;
+  for (const [a, b] of monthRuns(m.raw.history.stale || [], months)) {
+    const l = Math.max(LX, x(a) - half);
+    const w = (Math.min(RX, x(b) + half) - l).toFixed(1);
+    o += `<rect class="jp-stale" x="${l.toFixed(1)}" width="${w}" y="${T}" height="${B - T}"/><rect class="jp-stale-bar" x="${l.toFixed(1)}" width="${w}" y="${B}" height="3"/>`;
+  }
+  o += g;
   if (lo < 0) o += `<line class="axis" x1="${LX}" x2="${RX}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}"/>`;
   for (const [a, b] of runsOf(s, (z) => z != null)) {
     let d = `M${x(a).toFixed(1)},${y(s[a]).toFixed(1)}`;
@@ -168,6 +179,46 @@ function epsChart(m, months) {
   if (last - min > 8) o += `<text class="jp-val" x="${(x(min) + (open ? -5 : 2)).toFixed(1)}" y="${(y(s[min]) + (open ? 2 : -7)).toFixed(1)}" text-anchor="${open ? 'end' : 'start'}">${esc(fmt(s[min], 1))}</text>`;
   o += `<circle class="jp-dot" cx="${x(last).toFixed(1)}" cy="${y(s[last]).toFixed(1)}" r="4"/><text class="jp-val" x="${RX}" y="${(y(s[last]) - 9).toFixed(1)}" text-anchor="end">${esc(fmt(s[last], 2))}</text>`;
   return `<svg class="jp-chart" viewBox="0 0 ${W} 144" role="img" aria-label="${esc(m.name)} 公司財測 EPS，最新 ${esc(fmt(s[last], 2))}">${o}</svg>`;
+}
+
+// 每季 PB；空心圓是用較舊一期淨值的季度
+function pbChart(m) {
+  const p = m.pb;
+  const s = p.series;
+  const T = 18;
+  const B = 122;
+  const { x, y, g } = frame(p.quarters, 0, Math.max(...s.filter((v) => v != null), p.p75 || 0) * 1.14, T, B, (q, i) => q.endsWith('-03') || i === 0);
+  let o = g;
+  if (p.enough) o += `<rect class="jp-band soft" x="${LX}" width="${RX - LX}" y="${y(p.p75).toFixed(1)}" height="${(y(p.p25) - y(p.p75)).toFixed(1)}"/><line class="jp-mid dash" x1="${LX}" x2="${RX}" y1="${y(p.median).toFixed(1)}" y2="${y(p.median).toFixed(1)}"/>`;
+  for (const [a, b] of runsOf(s, (v) => v == null)) o += `<rect class="jp-gap" x="${Math.max(LX, x(a) - 5).toFixed(1)}" width="${(Math.min(RX, x(b) + 5) - Math.max(LX, x(a) - 5)).toFixed(1)}" y="${T}" height="${B - T}"/>`;
+  for (const [a, b] of runsOf(s, (v) => v != null)) if (b > a) o += `<polyline class="sparkline" points="${s.slice(a, b + 1).map((v, i) => `${x(a + i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
+  s.forEach((v, i) => {
+    if (v != null) o += `<circle class="${p.old[i] ? 'jp-dot-old' : 'jp-dot'}" cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${p.old[i] ? 3.5 : 3}"/>`;
+  });
+  const last = s.length - 1;
+  if (s[last] != null) o += `<text class="jp-val" x="${RX}" y="${(y(s[last]) + (s[last - 1] > s[last] ? 17 : -9)).toFixed(1)}" text-anchor="end">${esc(fmt(s[last], 2))}</text>`;
+  return `<svg class="jp-chart" viewBox="0 0 ${W} 144" role="img" aria-label="${esc(m.name)} ${s.length} 季的 PB，最新 ${esc(fmt(s[last], 2))}${p.enough ? `，中位 ${esc(fmt(p.median, 2))}` : ''}">${o}</svg>`;
+}
+
+function pbPanel(m) {
+  const p = m.pb;
+  if (!p) return '';
+  const list = (test) => p.quarters.filter((q, i) => test(i)).map(mText).join('、');
+  const old = list((i) => p.series[i] != null && p.old[i]);
+  const none = list((i) => p.series[i] == null);
+  const N = p.series.length;
+  const kv = p.enough
+    ? `<tr><th>5 年中位</th><td>${esc(fmt(p.median, 2))}</td></tr><tr><th>5 年 PB 區間</th><td>${esc(fmt(p.p25, 2))}–${esc(fmt(p.p75, 2))}</td></tr><tr><th>5 年最低–最高</th><td>${esc(fmt(p.low, 2))}–${esc(fmt(p.high, 2))}</td></tr>`
+    : '';
+  const lines = [
+    p.enough ? `百分位是和這家公司自己近 5 年有值的 ${p.n} 季比，0 是最低。` : `只有 ${p.n} 季有值，少於 ${PB_MIN} 季，不算中位數與百分位。`,
+    'PB 是季末收盤價除以當天已公布的最新一期每股淨值。',
+    old && `空心圓沒讀到上一季的財報，用更早一期的淨值：${old}。`,
+    none && `沒有值的季度：${none}。`,
+    p.note,
+  ].filter(Boolean);
+  return `<section class="panel"><h3>每季 PB <span class="tag ${p.n < N ? 'jp-warn' : ''}">${p.n}／${N} 季</span></h3>${pbChart(m)}<table class="kv"><tbody>
+      <tr><th>目前 PB</th><td>${esc(fmt(p.cur, 2))}${p.rank != null ? `（第 ${Math.round(p.rank * 100)} 百分位）` : ''}</td></tr>${kv}</tbody></table>${lines.map((t) => `<p class="hint">${esc(t)}</p>`).join('')}</section>`;
 }
 
 // 各版本的中位價；EPS 的年度算法不同（單一決算期／曆年換算）時分段，不連線
@@ -237,9 +288,26 @@ export function jpSector(ver, ja, sort, s33) {
 
 export function jpFilter(ver, filters, sort) {
   const ms = ver.data.stocks.map(buildJp);
-  const active = JP_FILTERS.filter((f) => filters.has(f.id));
+  // 這一版沒有 PB 資料時不顯示也不套用 PB 條件
+  const usable = JP_FILTERS.filter((f) => f.id !== 'pb1' || ms.some((m) => m.pb));
+  const active = usable.filter((f) => filters.has(f.id));
   const list = sorted(ms.filter((m) => active.every((f) => f.test(m))), sort);
-  return `<h2 class="sec-title">日股個股 <small>${list.length}／${ms.length} 檔</small></h2><div class="chips wrap" role="group" aria-label="條件">${chips(JP_FILTERS, (f) => filters.has(f.id), 'data-jpfilter')}</div>${sortBar(sort)}${LEGEND}<div class="list">${list.map((m) => row(m, ver.data.months)).join('') || empty('沒有符合條件的個股')}</div>`;
+  return `<h2 class="sec-title">日股個股 <small>${list.length}／${ms.length} 檔</small></h2><div class="chips wrap" role="group" aria-label="條件">${chips(usable, (f) => filters.has(f.id), 'data-jpfilter')}</div>${sortBar(sort)}${LEGEND}<div class="list">${list.map((m) => row(m, ver.data.months)).join('') || empty('沒有符合條件的個股')}</div>`;
+}
+
+// 業種 EPS 增速：和去年同期比。null 是公司還沒公布；turn 是前年虧損、今年轉盈，不算百分比
+function growthPanel(g) {
+  if (!g) return '';
+  const num = (v) => `<span class="${v < 0 ? 'jp-down' : ''}">${esc(fmt(v, 1))}</span>`;
+  const cell = (c) => (c ? `<td class="num">${c.turn ? '轉盈' : num(c.g)}${c.gx != null ? `<small class="jp-etf">※${esc(fmt(c.gx, 1))}</small>` : ''}</td>` : '<td class="num jp-q">?</td>');
+  const name = (r) => (r.key === 'TOPIX' ? 'TOPIX' : zh17(r.key));
+  const rows = g.rows.map((r) => `<tr${r.key === 'TOPIX' ? ' class="jp-total"' : ''}><td>${esc(name(r))}${r.etf ? `<small class="jp-etf">ETF ${esc(r.etf)}</small>` : ''}</td>${r.v.map(cell).join('')}</tr>`).join('');
+  const ex = g.rows.flatMap((r) => r.v.map((c, i) => (c?.ex?.length && r.key !== 'TOPIX' ? `${name(r)} ${g.cols[i]}：${c.ex.join('、')}` : ''))).filter(Boolean);
+  return `
+    <section class="panel"><h3>業種 EPS 增速 %</h3><div class="scroll"><table class="grid-t"><thead><tr><th>業種</th>${g.cols.map((c) => `<th class="num">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="hint">和去年同期比。26 全年是公司財測對上年度實績。</p><p class="hint">「?」是公司還沒公布，也查不到免費公開的單季預估。</p>
+    <p class="hint">※ 是排除個別公司一次性損益後的增速。</p>${ex.length ? `<details><summary>排除了哪些公司</summary>${ex.map((t) => `<p class="hint">${esc(t)}</p>`).join('')}</details>` : ''}
+    <p class="hint">EPS 由成分股財報加總${g.coverage ? `，讀到的公司占各業種權重 ${esc(fmt(g.coverage[0], 0))}% 到 ${esc(fmt(g.coverage[1], 0))}%` : ''}。只有你看得到。</p></section>`;
 }
 
 export function jpMarket(ver) {
@@ -251,7 +319,7 @@ export function jpMarket(ver) {
     return `<tr><td>${esc(x.zh)}<small class="jp-etf">ETF ${x.etf}</small></td><td class="num">${l.length}／${counts[x.ja] ?? '—'}</td><td class="num">${l.length ? gap(median(l.map((m) => m.up))) : '—'}</td><td class="num">${esc(fmt(median(l.map((m) => m.stats.median)), 1))}</td></tr>`;
   }).join('');
   return `<h2 class="sec-title">TOPIX</h2><div class="cards jp-one">${topixCard(t)}</div>${t?.note ? `<p class="hint jp-note">${esc(t.note)}</p>` : ''}
-    <section class="panel"><h3>17 業種</h3><div class="scroll"><table class="grid-t"><thead><tr><th>業種</th><th class="num">有估值／名單</th><th class="num">距中位</th><th class="num">5 年 PE 中位</th></tr></thead><tbody>${rows}</tbody></table></div><p class="hint">一個業種有多檔時取中位數。</p><p class="hint">PE 是業種內個股的中位數，不是 ETF 的 PE。</p></section>`;
+    <section class="panel"><h3>17 業種</h3><div class="scroll"><table class="grid-t"><thead><tr><th>業種</th><th class="num">有估值／名單</th><th class="num">距中位</th><th class="num">5 年 PE 中位</th></tr></thead><tbody>${rows}</tbody></table></div><p class="hint">一個業種有多檔時取中位數。</p><p class="hint">PE 是業種內個股的中位數，不是 ETF 的 PE。</p></section>${growthPanel(ver.data.sectorEps)}`;
 }
 
 const WHERE = { below: '低於價值區間', above: '高於價值區間', in: '在價值區間內' };
@@ -284,6 +352,8 @@ export function jpStock(ver, code, versions) {
     .join('');
   const pe = peChart(m, months);
   const eps = epsChart(m, months);
+  const late = s.history?.stale || [];
+  const stale = late.length ? `黃底的 ${late.length} 個月沒讀到當季文件，用的是前一季以前公布的財測：${monthRuns(late, months).map(([a, b]) => (a === b ? mText(months[a]) : `${mText(months[a])} 到 ${mText(months[b])}`)).join('、')}。` : '';
   const cur = m.cur ? `${fmt(m.cur, 2)}${m.rank != null ? `（第 ${Math.round(m.rank * 100)} 百分位）` : ''}` : '—';
   return `<a class="back" href="#/jp/s/${encodeURIComponent(m.s17)}">‹ ${esc(zh17(m.s17))}</a>
     <div class="d-head"><h2>${esc(m.code)}</h2><span class="jp-name">${esc(m.name)}</span><span class="tag">${esc(String(s.fyEndMonth))} 月決算</span></div>
@@ -292,14 +362,14 @@ export function jpStock(ver, code, versions) {
     <section class="panel"><h3>${esc(from.version)} 的估值</h3><table class="kv"><tbody>
       <tr><th>財測 EPS</th><td>${esc(fmt(m.eps, 2))} ${epsTag(m)}</td></tr>
       <tr><th>現價 PE</th><td>${esc(cur)}</td></tr>
-      <tr><th>5 年 PE 中位</th><td>${esc(fmt(st?.median, 2))} ${peTag(m, months)}</td></tr>
+      <tr><th>5 年 PE 中位</th><td>${esc(fmt(st?.median, 2))} ${peTag(m, months)}${staleTag(m)}</td></tr>
       <tr><th>${yearend ? '5 年最低–最高' : '5 年 PE 區間'}</th><td>${st ? `${esc(fmt(st.p25, 2))}–${esc(fmt(st.p75, 2))}` : '—'}</td></tr>
       <tr><th>中位價</th><td>${m.v ? `${esc(yen0(m.v.median))}（${gap(m.up)}）` : '—'}</td></tr>
       <tr><th>價值區間</th><td>${m.v ? `${esc(yen0(m.v.low))}–${esc(fmt(m.v.high, 0))}` : '—'}</td></tr></tbody></table>
       ${rangeBar(m)}<p class="hint">${m.where ? `${WHERE[m.where]}。` : m.loss ? '公司財測是虧損，不算估值。' : 'EPS 或 PE 不足，不算估值。'}${esc(missingText(s.eps))}</p></section>
     ${pe ? `<section class="panel"><h3>每個月底的 PE</h3>${pe}<p class="hint">${esc(gapText(s, months))}${esc(s.peNote || '')}橘色帶是第 25 到 75 百分位，虛線是中位數。</p></section>` : ''}
-    ${eps ? `<section class="panel"><h3>當時的公司財測 EPS</h3>${eps}<p class="hint">日圓${(s.splits || []).length ? `，已換算成 ${s.splits.map((x) => `1 拆 ${x.ratio}`).join('、')} 之後的股數` : ''}。</p></section>` : ''}
-    ${(s.alerts || []).map((a) => `<div class="alert"><b>${esc(a.title)}</b><br>${esc(a.text)}</div>`).join('')}
+    ${eps ? `<section class="panel"><h3>當時的公司財測 EPS</h3>${eps}<p class="hint">日圓${(s.splits || []).length ? `，已換算成 ${s.splits.map((x) => `1 拆 ${x.ratio}`).join('、')} 之後的股數` : ''}。</p>${stale ? `<p class="hint">${esc(stale)}</p>` : ''}</section>` : ''}
+    ${pbPanel(m)}${(s.alerts || []).map((a) => `<div class="alert"><b>${esc(a.title)}</b><br>${esc(a.text)}</div>`).join('')}
     <section class="panel"><h3>每季版本</h3>${trendChart([...points].reverse())}<table class="grid-t"><thead><tr><th>版本</th><th class="num">EPS</th><th class="num">PE 中位</th><th class="num">中位價</th></tr></thead><tbody>${verRows}</tbody></table>
       <p class="hint">${points.some((p) => p.split) ? '＊舊版本已換算成分割後的股數。' : ''}${points.length < 2 ? '下一季上傳後新增一列，舊版本不會被蓋掉。累積兩季以上會畫成走勢線。' : '舊版本不會被蓋掉。'}</p></section>`;
 }
@@ -343,6 +413,7 @@ export function jpUpload(p) {
       ${S.noEps.length ? `<tr><th>沒有財測</th><td>${esc(some(S.noEps))}</td></tr>` : ''}${S.loss.length ? `<tr><th>財測虧損</th><td>${esc(some(S.loss))}</td></tr>` : ''}
       <tr><th>${months} 個月 PE 完整</th><td>${S.total - S.short.length - S.noPe.length} 檔</td></tr>
       ${S.short.length ? `<tr><th>月份不足</th><td>${esc(some(S.short.map((x) => `${x.code}，${x.n} 個月`), 6))}</td></tr>` : ''}${S.noPe.length ? `<tr><th>沒有 PE</th><td>${esc(some(S.noPe))}</td></tr>` : ''}
+      ${S.stale ? `<tr><th>沿用舊財測</th><td>${S.stale} 檔有這種月份</td></tr>` : ''}${S.pb ? `<tr><th>每季 PB</th><td>${S.pb} 檔</td></tr>` : ''}${file.sectorEps ? `<tr><th>業種 EPS 增速</th><td>${file.sectorEps.rows.filter((r) => r.key !== 'TOPIX').length} 業種</td></tr>` : ''}
       ${S.expected && !isFix ? `<tr><th>TOPIX 名單</th><td>${S.total}／${S.expected} 檔</td></tr>` : ''}</tbody></table></section>
     ${big.length ? `<div class="alert"><b>EPS 變動超過 30%：${big.length} 檔</b><br>${esc(big.map((r) => `${r.code} ${pct(r.change)}`).join('、'))}</div>` : ''}
     <section class="panel"><h3>EPS 差異</h3><p class="hint">${against ? `和 ${esc(against)} 比較。` : '第一次上傳，和公司前一次公布的財測比較。'}</p>

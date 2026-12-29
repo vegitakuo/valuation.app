@@ -1,6 +1,11 @@
 // 日股資料：檢查、合併版本、比較差異、計算。全部在手機端執行，不碰美股的資料與算法。
 // 檔案格式 v1：{ formatVersion, market:'JP', version:'2026Q4', fixesVersion, dataDate, months:['2021-12',…],
-//   topix, universe:{ listDate, counts }, stocks:[{ code, name, topix17, sector33, close, closeDate, eps, pe, history, splits, … }] }
+//   topix, universe:{ listDate, counts }, sectorEps, stocks:[{ code, name, topix17, sector33, close, closeDate, eps, pe, history, splits, pb, … }] }
+// 選填欄位：
+//   history.stale：['2024-08',…]，沒讀到當季文件、沿用前一季以前財測的月份
+//   pb：{ from:'2022-03', close:[…], bps:[…], old:[0|1,…], note }，每季一個值；old=1 是用較舊一期的淨值
+//   sectorEps：{ asOf, cols:['26Q2',…], rows:[{ key, etf, v:[{ g, turn, gx, ex }|null,…] }], coverage }，key 是 TOPIX-17 日文名或 TOPIX
+//   這些數字只存在加密的日股檔裡，和日股檔一樣只有擁有者讀得到，不寫進程式
 
 // etf：東證掛牌、追蹤同一個 TOPIX-17 業種指數的 ETF 代號（JPX「業種別ETF」清單，2026-12-29 核對）
 export const JP17 = [
@@ -62,6 +67,24 @@ export function peStats(s) {
   return p && pos(p.median) && pos(p.p25) && pos(p.p75) ? { p25: p.p25, median: p.median, p75: p.p75, n: p.validMonths ?? null, sorted: null } : null;
 }
 
+// 每季 PB：少於 8 季不算統計；百分位是和同一家公司自己的各季比，0 是最低
+export const PB_MIN = 8;
+export function quarters(from, n) {
+  const t = Number(from.slice(0, 4)) * 12 + Number(from.slice(5)) - 1;
+  return Array.from({ length: n }, (_, i) => `${Math.floor((t + i * 3) / 12)}-${String(((t + i * 3) % 12) + 1).padStart(2, '0')}`);
+}
+
+export function pbStats(s) {
+  const p = s.pb;
+  if (!p) return null;
+  const series = p.close.map((c, i) => (pos(c) && pos(p.bps[i]) ? c / p.bps[i] : null));
+  const v = series.filter((x) => x != null).sort((a, b) => a - b);
+  const cur = series[series.length - 1];
+  const out = { quarters: quarters(p.from, series.length), series, old: p.old, n: v.length, cur, note: p.note || '', enough: v.length >= PB_MIN };
+  if (!out.enough) return out;
+  return { ...out, p25: percentile(v, 0.25), median: percentile(v, 0.5), p75: percentile(v, 0.75), low: v[0], high: v[v.length - 1], rank: cur == null ? null : v.filter((x) => x < cur).length / (v.length - 1) };
+}
+
 export function buildJp(s) {
   const eps = isNum(s.eps?.value) ? s.eps.value : null;
   const st = peStats(s);
@@ -82,6 +105,7 @@ export function buildJp(s) {
     cur,
     rank: cur && st?.sorted ? st.sorted.filter((x) => x <= cur).length / st.sorted.length : null,
     up: v && price ? v.median / price - 1 : null,
+    pb: pbStats(s),
     where: v && price ? (price < v.low ? 'below' : price > v.high ? 'above' : 'in') : null,
     // 和公司前一次公布的財測比：同一年度才比較
     rev: isNum(s.eps?.previous?.value) && eps != null && s.eps.previous.fy === s.eps.period ? Math.sign(eps - s.eps.previous.value) : null,
@@ -99,7 +123,7 @@ export function mergeVersion(base, fixes) {
       if (map.has(s.code) && !before.has(s.code)) before.set(s.code, map.get(s.code));
       map.set(s.code, s);
     }
-    head = { ...head, dataDate: f.dataDate, topix: f.topix || head.topix };
+    head = { ...head, dataDate: f.dataDate, topix: f.topix || head.topix, sectorEps: f.sectorEps || head.sectorEps };
   }
   return { ...head, version: base.version, universe: base.universe, months: base.months, stocks: [...map.values()], before };
 }
@@ -152,12 +176,24 @@ export function validateJp(o) {
   if (t != null && (!isObj(t) || !optNum(t.close) || !optNum(t.forecastPe) || !optStr(t.note) || (t.analystPe != null && !(isNum(t.analystPe.median) && isNum(t.analystPe.low) && isNum(t.analystPe.high))))) E('TOPIX 資料格式錯誤');
   const u = o.universe;
   if (u != null && (!isObj(u) || (u.counts != null && (!isObj(u.counts) || Object.values(u.counts).some((n) => !Number.isInteger(n) || n < 0))))) E('TOPIX 名單檔數格式錯誤');
+  const g = o.sectorEps;
+  if (g != null) {
+    const cell = (c) => c === null || (isObj(c) && optNum(c.g) && optNum(c.gx) && (isNum(c.g) || c.turn === true) && (c.ex == null || (Array.isArray(c.ex) && c.ex.every(isStr))));
+    if (!isObj(g) || !Array.isArray(g.cols) || !g.cols.length || !g.cols.every(isStr) || !Array.isArray(g.rows)) E('業種 EPS 增速格式錯誤');
+    else
+      for (const r of g.rows) {
+        const id = isStr(r?.key) ? r.key : '（無名稱）';
+        if (id !== 'TOPIX' && !JP17.some((x) => x.ja === id)) E(`業種 EPS 增速：「${id}」不在 TOPIX-17`);
+        if (!Array.isArray(r?.v) || r.v.length !== g.cols.length || !r.v.every(cell)) E(`業種 EPS 增速：「${id}」的數字格式錯誤`);
+      }
+    if (isObj(g) && g.coverage != null && !(Array.isArray(g.coverage) && g.coverage.length === 2 && g.coverage.every(isNum))) E('業種 EPS 增速的涵蓋率格式錯誤');
+  }
   if (!Array.isArray(o.stocks) || !o.stocks.length) {
     E('檔案裡沒有個股');
     return { errors, summary: null };
   }
   const seen = new Set();
-  const sum = { total: o.stocks.length, noEps: [], loss: [], noPe: [], short: [], expected: null };
+  const sum = { total: o.stocks.length, noEps: [], loss: [], noPe: [], short: [], pb: 0, stale: 0, expected: null };
   for (const s of o.stocks) {
     const id = typeof s?.code === 'string' ? s.code : '（無代碼）';
     if (!/^[0-9][0-9A-Z]{3}$/.test(id)) {
@@ -185,7 +221,17 @@ export function validateJp(o) {
     if (!Array.isArray(s.splits || []) || (s.splits || []).some((x) => !pos(x?.ratio) || !DATE.test(x.effective || ''))) E(`${id}：分割資料錯誤`);
     const p = s.pe;
     if (p && p.median != null && !(pos(p.p25) && p.p25 <= p.median && p.median <= p.p75)) E(`${id}：PE 順序錯誤`);
+    const b = s.pb;
+    if (b != null) {
+      const n = b.close?.length;
+      if (!isStr(b.from) || !MONTH.test(b.from) || !['close', 'bps', 'old'].every((k) => Array.isArray(b[k]) && b[k].length === n && b[k].every(optNum)) || !n || !optStr(b.note)) E(`${id}：每季 PB 格式錯誤`);
+      else sum.pb++;
+    }
     const h = s.history;
+    if (h?.stale != null) {
+      if (!Array.isArray(h.stale) || h.stale.some((m) => !months.includes(m))) E(`${id}：沿用舊財測的月份錯誤`);
+      else if (h.stale.length) sum.stale++;
+    }
     if (h) {
       if (!Array.isArray(h.close) || !Array.isArray(h.eps) || h.close.length !== months.length || h.eps.length !== months.length) {
         E(`${id}：月底資料不是 ${months.length} 個月`);
@@ -227,6 +273,18 @@ export function missingText(eps) {
   const [a, b] = [m[0], m[m.length - 1]];
   const span = a === b ? `${a.slice(0, 4)} 年 ${Number(a.slice(5))} 月` : `${a.slice(0, 4)} 年 ${Number(a.slice(5))} 到 ${Number(b.slice(5))} 月`;
   return `${periodText(eps.period)}不含 ${span}。`;
+}
+
+// 連續月份寫成「2024/8 到 2024/10」
+export function monthRuns(list, months) {
+  const ix = list.map((m) => months.indexOf(m)).sort((a, b) => a - b);
+  const runs = [];
+  for (const i of ix) {
+    const l = runs[runs.length - 1];
+    if (l && l[1] === i - 1) l[1] = i;
+    else runs.push([i, i]);
+  }
+  return runs;
 }
 
 // 沒有 PE 的月份與原因

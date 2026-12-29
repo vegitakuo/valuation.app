@@ -227,3 +227,9 @@ svg.jp-chart { width: 100%; height: auto; display: block; }
 .jp-sub { padding-left: 14px !important; }
 .jp-note { margin: -6px 4px 12px; }
 .alert p { margin: 6px 0 0; }
+.jp-stale { fill: var(--warn-bg); }
+.jp-stale-bar { fill: var(--warn); }
+.jp-dot-old { fill: var(--surface); stroke: var(--accent); stroke-width: 1.8; }
+.jp-q { color: var(--ink2); }
+.jp-total td { font-weight: 600; }
+.jp-total .jp-etf { font-weight: 400; }
