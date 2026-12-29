@@ -233,3 +233,5 @@ svg.jp-chart { width: 100%; height: auto; display: block; }
 .jp-q { color: var(--ink2); }
 .jp-total td { font-weight: 600; }
 .jp-total .jp-etf { font-weight: 400; }
+.jp-old { color: var(--warn); }
+.jp-count { color: var(--ink2); font-weight: 400; }

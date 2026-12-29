@@ -119,13 +119,20 @@ export function mergeVersion(base, fixes) {
   const before = new Map();
   let head = base;
   for (const f of fixes) {
+    // 修正檔的月份範圍不同時，沒換到的個股記住自己原來的月份
+    if (JSON.stringify(f.months) !== JSON.stringify(head.months)) {
+      const own = head.months;
+      const now = new Set(f.stocks.map((s) => s.code));
+      for (const [c, s] of map) if (!now.has(c) && !s.months) map.set(c, { ...s, months: own });
+      head = { ...head, months: f.months };
+    }
     for (const s of f.stocks) {
       if (map.has(s.code) && !before.has(s.code)) before.set(s.code, map.get(s.code));
       map.set(s.code, s);
     }
-    head = { ...head, dataDate: f.dataDate, topix: f.topix || head.topix, sectorEps: f.sectorEps || head.sectorEps };
+    head = { ...head, dataDate: f.dataDate, topix: f.topix || head.topix, sectorEps: f.sectorEps || head.sectorEps, universe: f.universe || head.universe };
   }
-  return { ...head, version: base.version, universe: base.universe, months: base.months, stocks: [...map.values()], before };
+  return { ...head, version: base.version, universe: head.universe, stocks: [...map.values()], before, base };
 }
 
 // 舊版本之後發生的分割：把舊 EPS、舊股價換算成現在的股數
@@ -154,12 +161,6 @@ export function diffJp(stocks, prev) {
   const now = new Set(stocks.map((s) => s.code));
   const removed = prev ? prev.stocks.filter((s) => !now.has(s.code)).map((s) => ({ code: s.code, name: s.name })) : [];
   return { rows, removed };
-}
-
-// 另存修正檔：只留下和目前版本不同的個股
-export function toFix(file, merged) {
-  const old = new Map(merged.stocks.map((s) => [s.code, JSON.stringify(s)]));
-  return { ...file, fixesVersion: file.version, stocks: file.stocks.filter((s) => old.get(s.code) !== JSON.stringify(s)) };
 }
 
 // ---------- 上傳前檢查 ----------

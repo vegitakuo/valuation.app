@@ -3,7 +3,8 @@ import { ITERATIONS, randomB64, deriveKey, encryptJson, decryptJson, makeVerifie
 import { idbGet, idbSet, idbDel, idbClear } from './idb.js';
 import { SECTORS, UNCLASSIFIED, FILTERS, SORTS, buildStock, safeBuild, sectorGrowth, fmt, pct } from './calc.js';
 import { esc, miniRange, rangeChart, sparkline } from './charts.js';
-import { isJpFile, validateJp, diffJp, mergeVersion, toFix, dText } from './jp.js';
+import { isJpFile, validateJp, diffJp, mergeVersion, dText } from './jp.js';
+import { compareJp, onlyNew, hasNew } from './jpdiff.js';
 import { jpHome, jpSector, jpFilter, jpMarket, jpStock, jpUpload, jpVersions } from './jpview.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -807,15 +808,18 @@ async function startJpUpload(file) {
   if (isFix && !same) report.errors.push(`找不到 ${file.version} 的完整檔，不能上傳修正檔`);
   const older = J.versions.find((v) => v.version < file.version);
   const prev = same || older || null;
-  const p = { file, report, isFix, exists: !!same, against: prev ? prev.version : null, diff: null, changed: 0, fixNo: null, busy: false, msg: '' };
+  // 舊檔案的數字不能蓋掉較新的
+  if (same && !report.errors.length && file.dataDate < same.data.dataDate) report.errors.push(`這份檔案的資料日是 ${file.dataDate}，比 App 裡的 ${same.data.dataDate} 舊，加入會把新數字換回舊數字`);
+  // 同一版本已存在：只存有變動的部分，成為修正檔；原來的檔案不改
+  const p = { file, report, isFix: !!same, against: prev ? prev.version : null, diff: null, cmp: null, nothing: false, fixNo: null, busy: false, msg: '' };
   if (!report.errors.length) {
-    p.diff = diffJp(file.stocks, prev?.data || null);
-    if (isFix) p.diff.removed = [];
+    if (prev) p.cmp = compareJp(prev.data, file);
     if (same) {
       p.fixNo = Math.max(0, ...same.fixes.map((f) => f.fix)) + 1;
-      p.changed = toFix(file, same.data).stocks.length;
-      if (!p.changed && isFix) report.errors.push(`內容和目前的 ${file.version} 相同，沒有要修正的個股`);
-    }
+      p.file = onlyNew(file, same.data);
+      p.nothing = !hasNew(p.file, same.data);
+      p.diff = { rows: diffJp(p.file.stocks, same.data).rows, removed: [] };
+    } else p.diff = diffJp(file.stocks, prev?.data || null);
   }
   J.pending = p;
   // 檢查時已離開設定頁：不跳頁，只在頂端留下結果
@@ -826,20 +830,10 @@ async function startJpUpload(file) {
   }
 }
 
-function jpToFix() {
-  const J = S.jp;
-  const p = J.pending;
-  const same = J.versions.find((v) => v.version === p?.file.version);
-  if (!same) return;
-  const file = toFix(p.file, same.data);
-  J.pending = { ...p, file, isFix: true, report: validateJp(file), diff: { rows: diffJp(file.stocks, same.data).rows, removed: p.diff.removed } };
-  render();
-}
-
 async function jpConfirm() {
   const J = S.jp;
   const p = J.pending;
-  if (!p || p.report.errors.length || p.busy) return;
+  if (!p || p.report.errors.length || p.nothing || p.busy) return;
   const here = () => location.hash === '#/jp/upload' && J.pending === p;
   const show = (busy, msg) => {
     p.busy = busy;
@@ -956,7 +950,6 @@ document.addEventListener('click', async (ev) => {
   }
   const act = t.dataset.act;
   if (act === 'jpupload') return jpConfirm();
-  if (act === 'jpfix') return jpToFix();
   if (act === 'jpcancel') {
     location.hash = '#/settings';
     return;

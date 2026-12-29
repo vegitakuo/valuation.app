@@ -1,6 +1,7 @@
 // 日股畫面：只回傳 HTML 字串。不用 inline style（CSP），顏色與間距由 styles.css 的 jp- class 控制。
 import { fmt, pct } from './calc.js';
 import { esc } from './charts.js';
+import { corrections } from './jpdiff.js';
 import { JP17, PB_MIN, buildJp, peSeries, splitFactor, periodText, missingText, gapText, monthRuns, mText, dText } from './jp.js';
 
 const yen = (v) => (v == null || !isFinite(v) ? '—' : `¥${v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}`);
@@ -60,7 +61,8 @@ function rangeBar(m) {
 
 const LEGEND = '<div class="legend jp-legend"><span><i class="sw jp-sw-band"></i>價值區間</span><span><i class="sw jp-sw-mid"></i>中位價</span><span><i class="sw jp-sw-price"></i>股價</span></div>';
 
-function row(m, months) {
+function row(m, all) {
+  const months = m.raw.months || all;
   return `<a class="row" href="#/jp/t/${m.code}">
     <div class="r1"><span class="tk">${esc(m.code)}</span><span class="jp-name">${esc(m.name)}</span><span class="px">${esc(yen(m.price))}</span></div>
     ${rangeBar(m)}
@@ -324,6 +326,28 @@ export function jpMarket(ver) {
 
 const WHERE = { below: '低於價值區間', above: '高於價值區間', in: '在價值區間內' };
 
+// 修正前後的 EPS 或 PE 中位數有變才寫
+function wasText(old, now) {
+  const [a, b] = [buildJp(old), buildJp(now)];
+  const t = (v) => fmt(v, 2);
+  const out = [];
+  if (t(a.eps) !== t(b.eps)) out.push(`EPS ${t(a.eps)}`);
+  if (t(a.stats?.median) !== t(b.stats?.median)) out.push(`PE 中位 ${t(a.stats?.median)}`);
+  return out.length ? `修正前 ${out.join('、')}` : '';
+}
+
+const ITEM = { close: '月底股價', eps: '財測 EPS', pb: 'PB' };
+
+function fixPanel(version, code) {
+  const l = corrections(version, code);
+  if (!l.length) return '';
+  const when = (r) => (r.from === r.to ? mText(r.from) : `${mText(r.from)} 到 ${mText(r.to)}`);
+  const tr = (r) => `<tr><td>${ITEM[r.item]}<small class="jp-etf">${esc(when(r))}</small></td><td class="num jp-q">${esc(fmt(r.was, 2))}</td><td class="num">${r.now == null ? '空白' : esc(fmt(r.now, 2))}</td><td class="num">修正 ${r.fix}</td></tr>`;
+  const head = '<table class="grid-t"><thead><tr><th>項目</th><th class="num">舊值</th><th class="num">現在用</th><th class="num">哪一次</th></tr></thead><tbody>';
+  const LIMIT = 6;
+  return `<section class="panel"><h3>更正紀錄 <small class="jp-count">${l.length} 筆</small></h3>${head}${l.slice(0, LIMIT).map(tr).join('')}</tbody></table>${l.length > LIMIT ? `<details><summary>其餘 ${l.length - LIMIT} 筆</summary>${head}${l.slice(LIMIT).map(tr).join('')}</tbody></table></details>` : ''}<p class="hint">舊值只留作對照，不列入計算。</p></section>`;
+}
+
 export function jpStock(ver, code, versions) {
   let s = ver.data.stocks.find((x) => x.code === code);
   let from = ver;
@@ -333,7 +357,7 @@ export function jpStock(ver, code, versions) {
   }
   if (!s) return `<a class="back" href="#/jp">‹ 業種</a>${empty(`找不到 ${code}`)}`;
   const m = buildJp(s);
-  const months = from.data.months;
+  const months = s.months || from.data.months;
   const st = m.stats;
   const yearend = s.pe?.basis === 'yearend';
   // 各版本：舊的 EPS 與股價換算成最新的股數，原始檔不動
@@ -345,10 +369,10 @@ export function jpStock(ver, code, versions) {
       const f = splitFactor(newest, o.closeDate || v.data.dataDate);
       const b = buildJp(o);
       const was = v.data.before.get(code);
-      return { version: v.version, basis: (o.eps?.period || '').startsWith('CY') ? 'cy' : 'fy', eps: b.eps == null ? null : b.eps / f, pe: b.stats?.median ?? null, mid: b.v ? b.v.median / f : null, split: f !== 1, was: was ? was.eps?.value ?? null : undefined };
+      return { version: v.version, basis: (o.eps?.period || '').startsWith('CY') ? 'cy' : 'fy', eps: b.eps == null ? null : b.eps / f, pe: b.stats?.median ?? null, mid: b.v ? b.v.median / f : null, split: f !== 1, was: was ? wasText(was, o) : '' };
     });
   const verRows = points
-    .map((p) => `<tr><td>${esc(p.version)}${p.split ? '＊' : ''}</td><td class="num">${esc(fmt(p.eps, 2))}</td><td class="num">${esc(fmt(p.pe, 2))}</td><td class="num">${esc(fmt(p.mid, 0))}</td></tr>${p.was !== undefined ? `<tr class="jp-was"><td colspan="4">修正前 EPS ${esc(fmt(p.was, 2))}</td></tr>` : ''}`)
+    .map((p) => `<tr><td>${esc(p.version)}${p.split ? '＊' : ''}</td><td class="num">${esc(fmt(p.eps, 2))}</td><td class="num">${esc(fmt(p.pe, 2))}</td><td class="num">${esc(fmt(p.mid, 0))}</td></tr>${p.was ? `<tr class="jp-was"><td colspan="4">${esc(p.was)}</td></tr>` : ''}`)
     .join('');
   const pe = peChart(m, months);
   const eps = epsChart(m, months);
@@ -370,21 +394,41 @@ export function jpStock(ver, code, versions) {
     ${pe ? `<section class="panel"><h3>每個月底的 PE</h3>${pe}<p class="hint">${esc(gapText(s, months))}${esc(s.peNote || '')}橘色帶是第 25 到 75 百分位，虛線是中位數。</p></section>` : ''}
     ${eps ? `<section class="panel"><h3>當時的公司財測 EPS</h3>${eps}<p class="hint">日圓${(s.splits || []).length ? `，已換算成 ${s.splits.map((x) => `1 拆 ${x.ratio}`).join('、')} 之後的股數` : ''}。</p>${stale ? `<p class="hint">${esc(stale)}</p>` : ''}</section>` : ''}
     ${pbPanel(m)}${(s.alerts || []).map((a) => `<div class="alert"><b>${esc(a.title)}</b><br>${esc(a.text)}</div>`).join('')}
-    <section class="panel"><h3>每季版本</h3>${trendChart([...points].reverse())}<table class="grid-t"><thead><tr><th>版本</th><th class="num">EPS</th><th class="num">PE 中位</th><th class="num">中位價</th></tr></thead><tbody>${verRows}</tbody></table>
+    ${fixPanel(from, code)}<section class="panel"><h3>每季版本</h3>${trendChart([...points].reverse())}<table class="grid-t"><thead><tr><th>版本</th><th class="num">EPS</th><th class="num">PE 中位</th><th class="num">中位價</th></tr></thead><tbody>${verRows}</tbody></table>
       <p class="hint">${points.some((p) => p.split) ? '＊舊版本已換算成分割後的股數。' : ''}${points.length < 2 ? '下一季上傳後新增一列，舊版本不會被蓋掉。累積兩季以上會畫成走勢線。' : '舊版本不會被蓋掉。'}</p></section>`;
 }
 
 // ---------- 上傳前確認 ----------
 const KIND = { same: '不變', added: '<span class="tag">新納入</span>', year: '<span class="tag jp-warn">換年度</span>', na: '—' };
 
+// 逐項比對的件數
+function cmpPanel(p) {
+  const c = p.cmp;
+  if (!c) return '';
+  const I = c.items;
+  const n = (v, cls = '') => `<td class="num ${v ? cls : 'jp-q'}">${fmt(v, 0)}</td>`;
+  const tr = (name, unit, x) => `<tr><td>${name}<small class="jp-etf">${unit}</small></td>${n(x.add, 'jp-up')}${n(x.same)}${n(x.fix + x.blank, 'jp-old')}</tr>`;
+  const both = p.report.summary.total - c.added.length;
+  const blank = Object.values(I).reduce((a, x) => a + x.blank, 0);
+  const names = (l, k = 12) => `${l.slice(0, k).map((x) => `${x.code} ${x.name}`).join('、')}${l.length > k ? ` 等 ${l.length} 檔` : ''}`;
+  return `<section class="panel"><h3>和 App 裡的 ${esc(p.against)} 比對</h3><table class="grid-t"><thead><tr><th>項目</th><th class="num">新增</th><th class="num">相同</th><th class="num">更正</th></tr></thead><tbody>
+      ${tr('公司', '檔', { add: c.added.length, same: both - c.changed.length, fix: c.changed.length, blank: 0 })}${tr('月底股價', '月', I.close)}${tr('當時的財測 EPS', '月', I.eps)}${tr('每季 PB', '季', I.pb)}${tr('業種 EPS 增速', '格', I.sector)}</tbody></table>
+      ${c.added.length ? `<p class="hint">新增的公司：${esc(names(c.added))}。</p>` : ''}
+      ${blank ? `<p class="hint">更正裡有 ${blank} 個是新檔改成空白。</p>` : ''}
+      <p class="hint">${p.isFix ? '相同的略過。更正的用新值，舊值可以在個股頁的「更正紀錄」查到。' : `${esc(p.against)} 不會改動，這裡只列出重疊期間的差別。`}</p>
+      ${p.isFix && c.kept.length ? `<p class="hint">新檔沒有、維持原樣的 ${c.kept.length} 檔：${esc(names(c.kept))}。</p>` : ''}</section>
+    ${c.pe.length ? `<div class="alert"><b>5 年 PE 中位數變動超過 10%：${c.pe.length} 檔</b><br>${esc(c.pe.slice(0, 20).map((x) => `${x.code} ${x.name} ${fmt(x.was, 2)} → ${fmt(x.now, 2)}`).join('、'))}${c.pe.length > 20 ? '…' : ''}</div>` : ''}`;
+}
+
 export function jpUpload(p) {
-  const { file, report, diff, against, exists, isFix, fixNo } = p;
+  const { file, report, diff, against, isFix, fixNo } = p;
   const back = '<a class="back" href="#/settings">‹ 設定</a>';
   const title = isFix ? `${file.version} 修正 ${fixNo}` : `${file.version || '日股檔'}`;
   const head = `${back}<h2 class="sec-title">確認 ${esc(title)} <small>${file.stocks?.length || 0} 檔</small></h2>`;
   const cancel = '<button class="btn jp-wide" data-act="jpcancel">取消</button>';
   if (report.errors.length)
     return `${head}<div class="alert"><b>不能上傳，有 ${report.errors.length} 個錯誤</b><ul>${report.errors.slice(0, 20).map((e) => `<li>${esc(e)}</li>`).join('')}</ul>${report.errors.length > 20 ? `<p>其餘 ${report.errors.length - 20} 個沒有列出。</p>` : ''}</div>${cancel}`;
+  if (p.nothing) return `${head}<section class="panel"><h3>沒有新的資料</h3><p>內容和 App 裡的 ${esc(file.version)} 相同，不用上傳。</p>${cancel}</section>`;
   const S = report.summary;
   const months = file.months.length;
   const some = (l, n = 12) => (l.length ? `${l.length} 檔（${l.slice(0, n).join('、')}${l.length > n ? '…' : ''}）` : '0 檔');
@@ -398,30 +442,30 @@ export function jpUpload(p) {
     ['移出', diff.removed.length, ''],
   ].filter(([k, n]) => n || ['上修', '下修', '不變'].includes(k));
   const order = { up: 0, down: 0, same: 1, year: 2, added: 3, na: 4 };
-  const rows = [...diff.rows].sort((a, b) => order[a.kind] - order[b.kind] || Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0));
+  const rows = (isFix ? diff.rows.filter((r) => r.kind !== 'same') : [...diff.rows]).sort((a, b) => order[a.kind] - order[b.kind] || Math.abs(b.change ?? 0) - Math.abs(a.change ?? 0));
   const chg = (r) => (r.kind === 'up' || r.kind === 'down' ? (r.change == null ? (r.kind === 'up' ? '上修' : '下修') : gap(r.change, Math.abs(r.change) < 0.001 ? 2 : 1)) : KIND[r.kind]);
   const tr = (r) => `<tr><td>${esc(r.code)}${r.split ? '＊' : ''}</td><td class="num">${esc(fmt(r.before, 2))}</td><td class="num">${esc(fmt(r.after, 2))}</td><td class="num">${chg(r)}</td></tr>`;
   const LIMIT = 30;
   const table = (l) => `<table class="grid-t"><thead><tr><th>代碼</th><th class="num">前次</th><th class="num">這次</th><th class="num">變動</th></tr></thead><tbody>${l.map(tr).join('')}</tbody></table>`;
   const big = rows.filter((r) => r.big);
-  const action = exists && !isFix
-    ? `<div class="alert"><b>${esc(file.version)} 已經存在</b><br>不會覆蓋。可以另存為修正檔，只存有變動的 ${p.changed} 檔，原來的檔案保留。</div>${p.changed ? '<button class="btn primary jp-wide" data-act="jpfix">另存為修正檔</button>' : ''}`
-    : `<p>${isFix ? `存成 <b>${esc(title)}</b>，原來的 ${esc(file.version)} 不會改動。` : `存成新版本 <b>${esc(file.version)}</b>，之後每季另存，不覆蓋。`}</p><button class="btn primary jp-wide" data-act="jpupload" ${p.busy ? 'disabled' : ''}>確認，加密並上傳</button>`;
-  return `${head}
+  const action = `<p>${isFix ? `存成 <b>${esc(title)}</b>，只存有變動的 ${file.stocks.length} 檔。原來的檔案不改也不刪，要反悔時到設定刪除這次的修正就好。` : `存成新版本 <b>${esc(file.version)}</b>，之後每季另存，不覆蓋。`}</p><button class="btn primary jp-wide" data-act="jpupload" ${p.busy ? 'disabled' : ''}>確認，加密並上傳</button>`;
+  const act = `<section class="panel">${action}${cancel}<p class="hint" id="jpMsg" role="status">${esc(p.msg || '')}</p></section>`;
+  // 同一季加入時，按鈕放在比對結果下面，不用捲到最底
+  return `${head}${cmpPanel(p)}${isFix ? act : ''}
     <section class="panel"><table class="kv"><tbody><tr><th>格式檢查</th><td>通過</td></tr>
       <tr><th>有公司財測</th><td>${S.total - S.noEps.length} 檔</td></tr>
       ${S.noEps.length ? `<tr><th>沒有財測</th><td>${esc(some(S.noEps))}</td></tr>` : ''}${S.loss.length ? `<tr><th>財測虧損</th><td>${esc(some(S.loss))}</td></tr>` : ''}
       <tr><th>${months} 個月 PE 完整</th><td>${S.total - S.short.length - S.noPe.length} 檔</td></tr>
       ${S.short.length ? `<tr><th>月份不足</th><td>${esc(some(S.short.map((x) => `${x.code}，${x.n} 個月`), 6))}</td></tr>` : ''}${S.noPe.length ? `<tr><th>沒有 PE</th><td>${esc(some(S.noPe))}</td></tr>` : ''}
       ${S.stale ? `<tr><th>沿用舊財測</th><td>${S.stale} 檔有這種月份</td></tr>` : ''}${S.pb ? `<tr><th>每季 PB</th><td>${S.pb} 檔</td></tr>` : ''}${file.sectorEps ? `<tr><th>業種 EPS 增速</th><td>${file.sectorEps.rows.filter((r) => r.key !== 'TOPIX').length} 業種</td></tr>` : ''}
-      ${S.expected && !isFix ? `<tr><th>TOPIX 名單</th><td>${S.total}／${S.expected} 檔</td></tr>` : ''}</tbody></table></section>
+      ${S.expected && file.stocks.length && S.total > S.expected / 2 ? `<tr><th>TOPIX 名單</th><td>${S.total}／${S.expected} 檔</td></tr>` : ''}</tbody></table></section>
     ${big.length ? `<div class="alert"><b>EPS 變動超過 30%：${big.length} 檔</b><br>${esc(big.map((r) => `${r.code} ${pct(r.change)}`).join('、'))}</div>` : ''}
     <section class="panel"><h3>EPS 差異</h3><p class="hint">${against ? `和 ${esc(against)} 比較。` : '第一次上傳，和公司前一次公布的財測比較。'}</p>
       <div class="jp-diff ${cells.length === 4 ? 'four' : ''}">${cells.map(([k, n, c]) => `<div><b class="${n ? c : ''}">${n}</b><small>${k}</small></div>`).join('')}</div>
-      ${table(rows.slice(0, LIMIT))}${rows.length > LIMIT ? `<details><summary>其餘 ${rows.length - LIMIT} 檔</summary>${table(rows.slice(LIMIT))}</details>` : ''}
+      ${rows.length ? table(rows.slice(0, LIMIT)) : ''}${isFix && count('same') ? '<p class="hint">不變的不列出。</p>' : ''}${rows.length > LIMIT ? `<details><summary>其餘 ${rows.length - LIMIT} 檔</summary>${table(rows.slice(LIMIT))}</details>` : ''}
       ${diff.removed.length ? `<p class="hint">${isFix ? '修正檔沒有包含，維持原來的資料' : '移出'}：${esc(diff.removed.map((r) => `${r.code} ${r.name}`).join('、'))}</p>` : ''}
       <p class="hint">${rows.some((r) => r.split) ? '＊前次已換算成分割後的股數。' : ''}${count('year') ? '換年度的個股不算上修或下修。' : ''}變動超過 30% 會另外警告，這次 ${big.length} 檔。</p></section>
-    <section class="panel">${action}${cancel}<p class="hint" id="jpMsg" role="status">${esc(p.msg || '')}</p></section>`;
+    ${isFix ? '' : act}`;
 }
 
 // 設定頁的日股版本清單
