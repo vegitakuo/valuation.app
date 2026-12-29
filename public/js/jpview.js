@@ -248,10 +248,10 @@ export function jpMarket(ver) {
   const counts = ver.data.universe?.counts || {};
   const rows = JP17.map((x) => {
     const l = ms.filter((m) => m.s17 === x.ja && m.v);
-    return `<tr><td>${esc(x.zh)}</td><td class="num">${l.length}／${counts[x.ja] ?? '—'}</td><td class="num">${l.length ? gap(median(l.map((m) => m.up))) : '—'}</td><td class="num">${esc(fmt(median(l.map((m) => m.stats.median)), 1))}</td></tr>`;
+    return `<tr><td>${esc(x.zh)}<small class="jp-etf">ETF ${x.etf}</small></td><td class="num">${l.length}／${counts[x.ja] ?? '—'}</td><td class="num">${l.length ? gap(median(l.map((m) => m.up))) : '—'}</td><td class="num">${esc(fmt(median(l.map((m) => m.stats.median)), 1))}</td></tr>`;
   }).join('');
   return `<h2 class="sec-title">TOPIX</h2><div class="cards jp-one">${topixCard(t)}</div>${t?.note ? `<p class="hint jp-note">${esc(t.note)}</p>` : ''}
-    <section class="panel"><h3>17 業種</h3><div class="scroll"><table class="grid-t"><thead><tr><th>業種</th><th class="num">有估值／名單</th><th class="num">距中位</th><th class="num">5 年 PE 中位</th></tr></thead><tbody>${rows}</tbody></table></div><p class="hint">一個業種有多檔時取中位數。</p></section>`;
+    <section class="panel"><h3>17 業種</h3><div class="scroll"><table class="grid-t"><thead><tr><th>業種</th><th class="num">有估值／名單</th><th class="num">距中位</th><th class="num">5 年 PE 中位</th></tr></thead><tbody>${rows}</tbody></table></div><p class="hint">一個業種有多檔時取中位數。</p><p class="hint">PE 是業種內個股的中位數，不是 ETF 的 PE。</p></section>`;
 }
 
 const WHERE = { below: '低於價值區間', above: '高於價值區間', in: '在價值區間內' };

@@ -215,6 +215,7 @@ svg.jp-chart { width: 100%; height: auto; display: block; }
 .jp-tick { fill: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .jp-val { fill: var(--ink); font-size: 12px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 .grid-t th.num { text-align: right; }
+.jp-etf { display: block; color: var(--ink2); font-size: 11px; }
 .jp-was td { color: var(--ink2); border-bottom-color: var(--grid); padding-top: 0; }
 .jp-diff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
 .jp-diff.four { grid-template-columns: repeat(4, 1fr); }
